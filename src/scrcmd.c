@@ -168,7 +168,7 @@ bool8 ScrCmd_callnative(struct ScriptContext *ctx)
     Script_CheckEffectInstrumentedCallNative(func);
 
     ctx->waitAfterCallNative = FALSE;
-    func(ctx);
+    func(ctxctx);
     return ctx->waitAfterCallNative;
 }
 
