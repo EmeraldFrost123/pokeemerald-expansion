@@ -1150,7 +1150,18 @@ static void DisplayPartyPokemonDataForWirelessMinigame(u8 slot)
 
 static void DisplayPartyPokemonDataForBattlePyramidHeldItem(u8 slot)
 {
-    if (GetMonData(&gParties[B_TRAINER_PLAYER][slot], MON_DATA_HELD_ITEM))
+    bool8 hasitem = FALSE;
+
+    for (u8 i = 0; i < MAX_MON_ITEMS; i++)
+    {
+        if (GetMonData(&gParties[B_TRAINER_PLAYER][slot], MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+        {
+            hasitem = TRUE;
+            break;
+        }
+    }
+
+    if (hasitem)
         DisplayPartyPokemonDescriptionData(slot, PARTYBOX_DESC_HAVE);
     else
         DisplayPartyPokemonDescriptionData(slot, PARTYBOX_DESC_DONT_HAVE);
@@ -2107,16 +2118,20 @@ static void DisplaySwitchedHeldItemMessage(enum Item item, enum Item item2, bool
 static void GiveItemToMon(struct Pokemon *mon, enum Item item)
 {
     u8 itemBytes[2];
+    u16 slot = GetMonNextEmptySlot(mon, item);
 
-    if (ItemIsMail(item) == TRUE)
+    if (slot != MAX_MON_ITEMS)
     {
-        if (GiveMailToMonByItemId(mon, item) == MAIL_NONE)
-            return;
+        if (ItemIsMail(item) == TRUE)
+        {
+            if (GiveMailToMonByItemId(mon, item) == MAIL_NONE)
+                return;
+        }
+        itemBytes[0] = item;
+        itemBytes[1] = item >> 8;
+        SetMonData(mon, MON_DATA_HELD_ITEM + slot, itemBytes);
+        TryItemHoldFormChange(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gPartyMenu.slotId, B_TRAINER_PLAYER);
     }
-    itemBytes[0] = item;
-    itemBytes[1] = item >> 8;
-    SetMonData(mon, MON_DATA_HELD_ITEM, itemBytes);
-    TryItemHoldFormChange(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gPartyMenu.slotId, B_TRAINER_PLAYER);
 }
 
 enum TryTakeMonItemResult
@@ -2128,18 +2143,37 @@ enum TryTakeMonItemResult
 
 static enum TryTakeMonItemResult TryTakeMonItem(struct Pokemon *mon)
 {
-    enum Item item = GetMonData(mon, MON_DATA_HELD_ITEM);
+    enum Item item = ITEM_NONE;
+    bool8 bagFull = FALSE;
 
-    if (item == ITEM_NONE)
-        return TAKE_NO_ITEM;
+    for (int i = MAX_MON_ITEMS - 1; i >= 0; i--)
+    {
+        if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+        {
+            item = GetMonData(mon, MON_DATA_HELD_ITEM + i);
+            
+            if (ItemIsMail(item) == TRUE)
+                continue;
 
-    if (!AddBagItem(item, 1))
-        return TAKE_NO_BAG_SPACE;
+            if (AddBagItem(item, 1) == FALSE)
+                bagFull = TRUE;
+            else
+            {
+                DisplayTookHeldItemMessage(mon, item, TRUE); //Moved here to make use of the updated item variable
+                item = ITEM_NONE;
+                SetMonData(mon, MON_DATA_HELD_ITEM + i, &item);
+                TryItemHoldFormChange(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gPartyMenu.slotId, B_TRAINER_PLAYER);
+                return TAKE_OK;
+            }
+        }
+    }
 
-    item = ITEM_NONE;
-    SetMonData(mon, MON_DATA_HELD_ITEM, &item);
-    TryItemHoldFormChange(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gPartyMenu.slotId, B_TRAINER_PLAYER);
-    return TAKE_OK;
+    if (bagFull == TRUE) //Give can't take item message if none of the slots are valid but at least one fails the bag check.
+        {
+            return TAKE_NO_BAG_SPACE;
+        }
+    else
+        return TAKE_NO_ITEM; //Returns no item to take if it can't find an item to take and none of the slots are a full bag item.
 }
 
 static void BufferBagFullCantTakeItemMessage(void)
@@ -2974,10 +3008,22 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
     {
         if (GetMonData(&mons[1], MON_DATA_SPECIES) != SPECIES_NONE)
             AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_SWITCH);
-        if (ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM)))
-            AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_MAIL);
-        else
-            AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_ITEM);
+        for (i = 0; i < MAX_MON_ITEMS; i++)
+        {
+            if (!ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM + i)))
+            {
+                AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_ITEM);
+                break;
+            }
+        }
+        for (i = 0; i < MAX_MON_ITEMS; i++)
+        {
+            if (ItemIsMail(GetMonData(&mons[slotId], MON_DATA_HELD_ITEM + i)))
+            {
+                AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_MAIL);
+                break;
+            }
+        }
     }
     AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_CANCEL1);
 }
@@ -3047,6 +3093,7 @@ static bool8 CreateSelectionWindow(u8 taskId)
     GetPartyAndSlotFromPartyMenuId(gPartyMenu.slotId, &party, &partySlot);
     struct Pokemon *mon = &party[partySlot];
     enum Item item;
+    bool16 hasitem = FALSE;
 
     GetMonNickname(mon, gStringVar1);
     PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[1]);
@@ -3058,8 +3105,16 @@ static bool8 CreateSelectionWindow(u8 taskId)
     }
     else
     {
-        item = GetMonData(mon, MON_DATA_HELD_ITEM);
-        if (item != ITEM_NONE)
+        for (int i = MAX_MON_ITEMS - 1; i >= 0; i--)
+        {
+            if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+            {
+                hasitem = TRUE;
+                item = GetMonData(mon, MON_DATA_HELD_ITEM + i);
+                break;
+            }
+        }    
+        if (hasitem == TRUE)
         {
             SetPartyMonSelectionActions(gParties[B_TRAINER_PLAYER], gPartyMenu.slotId, GetPartyMenuActionsType(mon));
             DisplaySelectionWindow(SELECTWINDOW_ITEM);
@@ -3480,27 +3535,43 @@ static void CB2_SelectBagItemToGive(void)
 
 static void CB2_GiveHoldItem(void)
 {
+    u16 slot = GetMonNextEmptySlot(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gSpecialVar_ItemId);
+
     if (gSpecialVar_ItemId == ITEM_NONE)
     {
         InitPartyMenu(gPartyMenu.menuType, KEEP_PARTY_LAYOUT, gPartyMenu.action, TRUE, PARTY_MSG_NONE, Task_TryCreateSelectionWindow, gPartyMenu.exitCallback);
     }
     else
     {
-        sPartyMenuItemId = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM);
+        if (slot == MAX_MON_ITEMS) //Assign target slot when none empty (Multi)
+        {
+            if (B_HELD_ITEM_CATEGORIZATION)
+                slot = gItemsInfo[gSpecialVar_ItemId].heldSlot;
+            else
+                slot = 0;
+        }
 
-        // Already holding item
-        if (sPartyMenuItemId != ITEM_NONE)
+        sPartyMenuItemId = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + slot); // held item
+
+        // Fail if trying to add a second mail or swap with held mail (Multi)
+        if ((MonHasMail(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId]) && ItemIsMail(gSpecialVar_ItemId))
+         || ItemIsMail(sPartyMenuItemId))
+        {
+            InitPartyMenu(gPartyMenu.menuType, KEEP_PARTY_LAYOUT, gPartyMenu.action, TRUE, PARTY_MSG_NONE, DisplayItemMustBeRemovedFirstMessage, gPartyMenu.exitCallback);
+        }
+        // Already holding item in slot, not giving mail (Multi)
+        else if (sPartyMenuItemId != ITEM_NONE)
         {
             InitPartyMenu(gPartyMenu.menuType, KEEP_PARTY_LAYOUT, gPartyMenu.action, TRUE, PARTY_MSG_NONE, Task_SwitchHoldItemsPrompt, gPartyMenu.exitCallback);
         }
-        // Give mail
+        // Give mail to empty slot (Multi)
         else if (ItemIsMail(gSpecialVar_ItemId))
         {
             RemoveBagItem(gSpecialVar_ItemId, 1);
             GiveItemToMon(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gSpecialVar_ItemId);
             CB2_WriteMailToGiveMon();
         }
-        // Give item
+        // Give item to empty slot (Multi)
         else
         {
             InitPartyMenu(gPartyMenu.menuType, KEEP_PARTY_LAYOUT, gPartyMenu.action, TRUE, PARTY_MSG_NONE, Task_GiveHoldItem, gPartyMenu.exitCallback);
@@ -3542,10 +3613,18 @@ static void Task_SwitchItemsYesNo(u8 taskId)
 
 static void Task_HandleSwitchItemsYesNoInput(u8 taskId)
 {
+    u32 slot;
+    enum Item item = ITEM_NONE;
+
     switch (Menu_ProcessInputNoWrapClearOnChoose())
     {
     case 0: // Yes, switch items
         RemoveBagItem(gSpecialVar_ItemId, 1);
+
+        if (B_HELD_ITEM_CATEGORIZATION)
+                slot = gItemsInfo[gSpecialVar_ItemId].heldSlot;
+            else
+                slot = 0;
 
         // No room to return held item to bag
         if (AddBagItem(sPartyMenuItemId, 1) == FALSE)
@@ -3558,12 +3637,14 @@ static void Task_HandleSwitchItemsYesNoInput(u8 taskId)
         // Giving mail
         else if (ItemIsMail(gSpecialVar_ItemId))
         {
+            SetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + slot, &item); //remove old item first (Multi)
             GiveItemToMon(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gSpecialVar_ItemId);
             gTasks[taskId].func = Task_WriteMailToGiveMonAfterText;
         }
         // Giving item
         else
         {
+            SetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + slot, &item); //remove old item first (Multi)
             GiveItemToMon(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gSpecialVar_ItemId);
             DisplaySwitchedHeldItemMessage(gSpecialVar_ItemId, sPartyMenuItemId, TRUE);
             gTasks[taskId].func = Task_UpdateHeldItemSprite;
@@ -3601,14 +3682,27 @@ static void CB2_WriteMailToGiveMon(void)
 static void CB2_ReturnToPartyMenuFromWritingMail(void)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_PLAYER][gPartyMenu.slotId];
-    enum Item item = GetMonData(mon, MON_DATA_HELD_ITEM);
+    enum Item item = ITEM_NONE;
+    u8 slot = 0;
 
     // Canceled writing mail
     if (gSpecialVar_Result == FALSE)
     {
+        for (u8 i = 0; i < MAX_MON_ITEMS; i++)
+        {
+            if (ItemIsMail(GetMonData(mon, MON_DATA_HELD_ITEM + i)))
+            {
+                slot = i;
+                item = GetMonData(mon, MON_DATA_HELD_ITEM + i);
+                break;
+            }
+        }
         TakeMailFromMon(mon);
-        SetMonData(mon, MON_DATA_HELD_ITEM, &sPartyMenuItemId);
-        RemoveBagItem(sPartyMenuItemId, 1);
+        SetMonData(mon, MON_DATA_HELD_ITEM + slot, &sPartyMenuItemId);
+        if (sPartyMenuItemId != ITEM_NONE)
+        {
+            RemoveBagItem(sPartyMenuItemId, 1);
+        }
         AddBagItem(item, 1);
         InitPartyMenu(gPartyMenu.menuType, KEEP_PARTY_LAYOUT, gPartyMenu.action, TRUE, PARTY_MSG_CHOOSE_MON, Task_TryCreateSelectionWindow, gPartyMenu.exitCallback);
     }
@@ -3635,13 +3729,23 @@ static void Task_DisplayGaveMailFromPartyMessage(u8 taskId)
 static void Task_UpdateHeldItemSprite(u8 taskId)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_PLAYER][gPartyMenu.slotId];
+    bool32 hasItem = FALSE;
+
+    for (u8 i = 0; i < MAX_MON_ITEMS; i++)
+    {
+        if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+        {
+            hasItem = TRUE;
+            break;
+        }
+    }
 
     if (IsPartyMenuTextPrinterActive() != TRUE)
     {
         UpdatePartyMonHeldItemSprite(mon, &sPartyMenuBoxes[gPartyMenu.slotId]);
         if (gPartyMenu.menuType == PARTY_MENU_TYPE_STORE_PYRAMID_HELD_ITEMS)
         {
-            if (GetMonData(mon, MON_DATA_HELD_ITEM) != ITEM_NONE)
+            if (hasItem)
                 DisplayPartyPokemonDescriptionText(PARTYBOX_DESC_HAVE, &sPartyMenuBoxes[gPartyMenu.slotId], 1);
             else
                 DisplayPartyPokemonDescriptionText(PARTYBOX_DESC_DONT_HAVE, &sPartyMenuBoxes[gPartyMenu.slotId], 1);
@@ -3653,7 +3757,7 @@ static void Task_UpdateHeldItemSprite(u8 taskId)
 static void CursorCb_TakeItem(u8 taskId)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_PLAYER][gPartyMenu.slotId];
-    enum Item item = GetMonData(mon, MON_DATA_HELD_ITEM);
+     //Item prompts moved to TryTakeMonItem (Multi)
 
     PlaySE(SE_SELECT);
     PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[0]);
@@ -3670,7 +3774,6 @@ static void CursorCb_TakeItem(u8 taskId)
         DisplayPartyMenuMessage(gStringVar4, TRUE);
         break;
     case TAKE_OK:
-        DisplayTookHeldItemMessage(mon, item, TRUE);
         break;
     }
     ScheduleBgCopyTilemapToVram(2);
@@ -3680,7 +3783,16 @@ static void CursorCb_TakeItem(u8 taskId)
 static void CursorCb_Toss(u8 taskId)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_PLAYER][gPartyMenu.slotId];
-    enum Item item = GetMonData(mon, MON_DATA_HELD_ITEM);
+    enum Item item = ITEM_NONE;
+
+    for (int i = MAX_MON_ITEMS - 1; i >= 0; i--)
+    {
+        if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+        {
+            item = GetMonData(mon, MON_DATA_HELD_ITEM + i); //Battle Pyramid toss when bag is full, targets last held item.
+            break;
+        }
+    } 
 
     PlaySE(SE_SELECT);
     PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[0]);
@@ -3713,11 +3825,21 @@ static void Task_TossHeldItemYesNo(u8 taskId)
 static void Task_HandleTossHeldItemYesNoInput(u8 taskId)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_PLAYER][gPartyMenu.slotId];
+    enum Item item = ITEM_NONE;
+
+    for (int i = MAX_MON_ITEMS - 1; i >= 0; i--)
+    {
+        if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+        {
+            item = GetMonData(mon, MON_DATA_HELD_ITEM + i); //Battle Pyramid toss when bag is full, targets last held item.
+            break;
+        }
+    }
 
     switch (Menu_ProcessInputNoWrapClearOnChoose())
     {
     case 0:
-        CopyItemName(GetMonData(mon, MON_DATA_HELD_ITEM), gStringVar1);
+        CopyItemName(item, gStringVar1);
         StringExpandPlaceholders(gStringVar4, gText_ItemThrownAway);
         DisplayPartyMenuMessage(gStringVar4, FALSE);
         gTasks[taskId].func = Task_TossHeldItem;
@@ -3738,10 +3860,28 @@ static void Task_TossHeldItem(u8 taskId)
     if (IsPartyMenuTextPrinterActive() != TRUE)
     {
         enum Item item = ITEM_NONE;
+        int i;
+        u8 slot = 0;
 
-        SetMonData(mon, MON_DATA_HELD_ITEM, &item);
+        for (i = MAX_MON_ITEMS - 1; i >= 0; i--)
+        {
+            if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+            {
+                slot = i; //Battle Pyramid toss when bag is full, targets last held item.
+                break;
+            }
+        }
+        SetMonData(mon, MON_DATA_HELD_ITEM + slot, &item);
         UpdatePartyMonHeldItemSprite(mon, &sPartyMenuBoxes[gPartyMenu.slotId]);
-        DisplayPartyPokemonDescriptionText(PARTYBOX_DESC_DONT_HAVE, &sPartyMenuBoxes[gPartyMenu.slotId], 1);
+        for (i = MAX_MON_ITEMS - 1; i >= 0; i--)
+        {
+            if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+            {
+             break;   
+            }
+            if (i == 0)
+                DisplayPartyPokemonDescriptionText(PARTYBOX_DESC_DONT_HAVE, &sPartyMenuBoxes[gPartyMenu.slotId], 1);
+        }
         gTasks[taskId].func = Task_ReturnToChooseMonAfterText;
     }
 }
@@ -3831,12 +3971,20 @@ static void Task_LoseMailMessageYesNo(u8 taskId)
 
 static void Task_HandleLoseMailMessageYesNoInput(u8 taskId)
 {
-    enum Item item;
+    enum Item item = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM);
 
     switch (Menu_ProcessInputNoWrapClearOnChoose())
     {
     case 0: // Yes, lose mail message
-        item = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM);
+        for (int i = MAX_MON_ITEMS - 1; i >= 0; i--)
+        {
+            if (ItemIsMail(GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + i)))
+            {
+                item = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + i); //Battle Pyramid toss when bag is full, targets last held item.
+                break;
+            }
+        }
+
         if (AddBagItem(item, 1) == TRUE)
         {
             TakeMailFromMon(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId]);
@@ -3862,6 +4010,16 @@ static void Task_HandleLoseMailMessageYesNoInput(u8 taskId)
 static void CursorCb_Cancel2(u8 taskId)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_PLAYER][gPartyMenu.slotId];
+    enum Item item = ITEM_NONE;
+
+    for (int i = MAX_MON_ITEMS - 1; i >= 0; i--)
+    {
+        if (ItemIsMail(GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + i)))
+        {
+            item = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + i); //Battle Pyramid toss when bag is full, targets last held item.
+            break;
+        }
+    }
 
     PlaySE(SE_SELECT);
     PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[0]);
@@ -3875,7 +4033,7 @@ static void CursorCb_Cancel2(u8 taskId)
     else
     {
         DisplaySelectionWindow(SELECTWINDOW_ITEM);
-        CopyItemName(GetMonData(mon, MON_DATA_HELD_ITEM), gStringVar2);
+        CopyItemName(item, gStringVar2);
         DisplayPartyMenuStdMessage(PARTY_MSG_ALREADY_HOLDING_ONE);
     }
     gTasks[taskId].data[0] = 0xFF;
@@ -4484,7 +4642,21 @@ static void CreatePartyMonHeldItemSpriteParameterized(enum Species species, enum
 
 static void UpdatePartyMonHeldItemSprite(struct Pokemon *mon, struct PartyMenuBox *menuBox)
 {
-    ShowOrHideHeldItemSprite(GetMonData(mon, MON_DATA_HELD_ITEM), menuBox);
+    enum Item item = ITEM_NONE;
+    
+    item = GetMonData(mon, MON_DATA_HELD_ITEM);
+
+    for (int i = 0; i < MAX_MON_ITEMS; i++)
+    {
+        if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+        {
+            item = GetMonData(mon, MON_DATA_HELD_ITEM + i);
+            break;
+        }
+    }
+
+    //Sets item value to the Held item first so that Mail rules take priority.  Item value is populated if at least one item slot is filled.
+    ShowOrHideHeldItemSprite(item, menuBox);
 }
 
 static void ShowOrHideHeldItemSprite(enum Item item, struct PartyMenuBox *menuBox)
@@ -4511,25 +4683,37 @@ void LoadHeldItemIcons(void)
 
 void DrawHeldItemIconsForTrade(u8 *partyCounts, u8 *partySpriteIds, u8 whichParty)
 {
-    u16 i;
-    enum Item item;
+    u16 i, j;
+    enum Item item = ITEM_NONE;
 
     switch (whichParty)
     {
     case TRADE_PLAYER:
         for (i = 0; i < partyCounts[TRADE_PLAYER]; i++)
         {
-            item = GetMonData(&gParties[B_TRAINER_PLAYER][i], MON_DATA_HELD_ITEM);
-            if (item != ITEM_NONE)
-                CreateHeldItemSpriteForTrade(partySpriteIds[i], ItemIsMail(item));
+            for (j = 0; j < MAX_MON_ITEMS; j++)
+            {
+                item = GetMonData(&gParties[B_TRAINER_PLAYER][i], MON_DATA_HELD_ITEM + j);
+                if (item != ITEM_NONE)
+                {
+                    CreateHeldItemSpriteForTrade(partySpriteIds[i], ItemIsMail(item));
+                    break;
+                }
+            }
         }
         break;
     case TRADE_PARTNER:
         for (i = 0; i < partyCounts[TRADE_PARTNER]; i++)
         {
-            item = GetMonData(&gParties[B_TRAINER_OPPONENT_A][i], MON_DATA_HELD_ITEM);
-            if (item != ITEM_NONE)
-                CreateHeldItemSpriteForTrade(partySpriteIds[i + PARTY_SIZE], ItemIsMail(item));
+            for (j = 0; j < MAX_MON_ITEMS; j++)
+            {
+                item = GetMonData(&gParties[B_TRAINER_OPPONENT_A][i], MON_DATA_HELD_ITEM + j);
+                if (item != ITEM_NONE)
+                {
+                    CreateHeldItemSpriteForTrade(partySpriteIds[i + PARTY_SIZE], ItemIsMail(item));
+                    break;
+                }
+            }
         }
         break;
     }
@@ -7088,19 +7272,31 @@ void CB2_ChooseMonToGiveItem(void)
 
 static void TryGiveItemOrMailToSelectedMon(u8 taskId)
 {
-    sPartyMenuItemId = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM);
-    if (sPartyMenuItemId == ITEM_NONE)
+    u16 slot = GetMonNextEmptySlot(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], gPartyMenu.bagItem);
+
+    if (slot == MAX_MON_ITEMS) // Assign target slot when none are empty for swapping (Multi)
     {
-        GiveItemOrMailToSelectedMon(taskId);
+        if (B_HELD_ITEM_CATEGORIZATION)
+            slot = gItemsInfo[gPartyMenu.bagItem].heldSlot;
+        else
+            slot = 0; // Default swap with first item slot (Multi)
     }
-    else if (ItemIsMail(sPartyMenuItemId))
+    sPartyMenuItemId = GetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + slot); //currently held item (Multi)
+    
+    // Fail if trying to add a second mail or swap with held mail (Multi)
+    if ((MonHasMail(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId]) && ItemIsMail(gSpecialVar_ItemId))
+        || ItemIsMail(sPartyMenuItemId))
     {
         DisplayItemMustBeRemovedFirstMessage(taskId);
     }
-    else
+    else if (sPartyMenuItemId != ITEM_NONE) // Already holding item in slot, not giving mail (Multi)
     {
         DisplayAlreadyHoldingItemSwitchMessage(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], sPartyMenuItemId, TRUE);
         gTasks[taskId].func = Task_SwitchItemsFromBagYesNo;
+    }
+    else // Give item to empty slot (Multi)
+    {
+        GiveItemOrMailToSelectedMon(taskId);
     }
 }
 
@@ -7159,14 +7355,27 @@ static void CB2_WriteMailToGiveMonFromBag(void)
 static void CB2_ReturnToPartyOrBagMenuFromWritingMail(void)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_PLAYER][gPartyMenu.slotId];
-    enum Item item = GetMonData(mon, MON_DATA_HELD_ITEM);
+    enum Item item = ITEM_NONE;
+    u8 slot = 0;
 
     // Canceled writing mail
     if (gSpecialVar_Result == FALSE)
     {
+        for (u8 i = 0; i < MAX_MON_ITEMS; i++)
+        {
+            if (ItemIsMail(GetMonData(mon, MON_DATA_HELD_ITEM + i)))
+            {
+                slot = i;
+                item = GetMonData(mon, MON_DATA_HELD_ITEM + i);
+                break;
+            }
+        }
         TakeMailFromMon(mon);
-        SetMonData(mon, MON_DATA_HELD_ITEM, &sPartyMenuItemId);
-        RemoveBagItem(sPartyMenuItemId, 1);
+        SetMonData(mon, MON_DATA_HELD_ITEM + slot, &sPartyMenuItemId);
+        if (sPartyMenuItemId != ITEM_NONE)
+        {
+            RemoveBagItem(sPartyMenuItemId, 1);
+        }
         ReturnGiveItemToBagOrPC(item);
         SetMainCallback2(gPartyMenu.exitCallback);
     }
@@ -7200,13 +7409,20 @@ static void Task_SwitchItemsFromBagYesNo(u8 taskId)
 
 static void Task_HandleSwitchItemsFromBagYesNoInput(u8 taskId)
 {
+    u32 slot;
     enum Item item;
+    enum Item item2 = ITEM_NONE;
 
     switch (Menu_ProcessInputNoWrapClearOnChoose())
     {
     case 0: // Yes, switch items
         item = gPartyMenu.bagItem;
         RemoveBagItem(item, 1);
+        if (B_HELD_ITEM_CATEGORIZATION)
+                slot = gItemsInfo[item].heldSlot;
+            else
+                slot = 0;
+
         if (AddBagItem(sPartyMenuItemId, 1) == FALSE)
         {
             ReturnGiveItemToBagOrPC(item);
@@ -7216,11 +7432,13 @@ static void Task_HandleSwitchItemsFromBagYesNoInput(u8 taskId)
         }
         else if (ItemIsMail(item))
         {
+            SetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + slot, &item2); //remove old item first (Multi)
             sPartyMenuInternal->exitCallback = CB2_WriteMailToGiveMonFromBag;
             Task_ClosePartyMenu(taskId);
         }
         else
         {
+            SetMonData(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], MON_DATA_HELD_ITEM + slot, &item2); //remove old item first (Multi)
             GiveItemToMon(&gParties[B_TRAINER_PLAYER][gPartyMenu.slotId], item);
             DisplaySwitchedHeldItemMessage(item, sPartyMenuItemId, TRUE);
             gTasks[taskId].func = Task_UpdateHeldItemSpriteAndClosePartyMenu;
@@ -7264,7 +7482,7 @@ static void TryGiveMailToSelectedMon(u8 taskId)
 
     gPartyMenuUseExitCallback = FALSE;
     mail = &gSaveBlock1Ptr->mail[gPlayerPCItemPageInfo.itemsAbove + PARTY_SIZE + gPlayerPCItemPageInfo.cursorPos];
-    if (GetMonData(mon, MON_DATA_HELD_ITEM) != ITEM_NONE)
+    if (MonHasMail(mon) || GetMonNextEmptySlot(mon, mail->itemId) == MAX_MON_ITEMS)
     {
         DisplayPartyMenuMessage(gText_PkmnHoldingItemCantHoldMail, TRUE);
     }
@@ -7302,12 +7520,22 @@ static u8 GetPartySlotEntryStatus(s8 slot)
 static bool8 GetBattleEntryEligibility(struct Pokemon *mon)
 {
     enum Species species;
+    bool8 hasitem = FALSE;
+
+    for (u8 i = 0; i < MAX_MON_ITEMS; i++)
+    {
+        if (GetMonData(mon, MON_DATA_HELD_ITEM + i) != ITEM_NONE)
+        {
+            hasitem = TRUE;
+            break;
+        }
+    }
 
     if (GetMonData(mon, MON_DATA_IS_EGG)
         || GetMonData(mon, MON_DATA_LEVEL) > GetBattleEntryLevelCap()
         || (gSaveBlock1Ptr->location.mapGroup == MAP_GROUP(MAP_BATTLE_FRONTIER_BATTLE_PYRAMID_LOBBY)
             && gSaveBlock1Ptr->location.mapNum == MAP_NUM(MAP_BATTLE_FRONTIER_BATTLE_PYRAMID_LOBBY)
-            && GetMonData(mon, MON_DATA_HELD_ITEM) != ITEM_NONE))
+            && hasitem))
     {
         return FALSE;
     }
@@ -7331,7 +7559,7 @@ static bool8 GetBattleEntryEligibility(struct Pokemon *mon)
 static u8 CheckBattleEntriesAndGetMessage(void)
 {
     u8 maxBattlers;
-    u8 i, j;
+    u8 i, j, k, l;
     u8 facility;
     struct Pokemon *party = gParties[B_TRAINER_PLAYER];
     u8 minBattlers = GetMinBattleEntries();
@@ -7353,13 +7581,24 @@ static u8 CheckBattleEntriesAndGetMessage(void)
     for (i = 0; i < maxBattlers - 1; i++)
     {
         enum Species species = GetMonData(&party[order[i] - 1], MON_DATA_SPECIES);
-        enum Item item = GetMonData(&party[order[i] - 1], MON_DATA_HELD_ITEM);
+        enum Item item;
         for (j = i + 1; j < maxBattlers; j++)
         {
             if (species == GetMonData(&party[order[j] - 1], MON_DATA_SPECIES))
                 return PARTY_MSG_MONS_CANT_BE_SAME;
-            if (item != ITEM_NONE && item == GetMonData(&party[order[j] - 1], MON_DATA_HELD_ITEM))
-                return PARTY_MSG_NO_SAME_HOLD_ITEMS;
+            for (k = 0; k < MAX_MON_ITEMS; k++)
+            {
+                item = GetMonData(&party[order[i] - 1], MON_DATA_HELD_ITEM + k);
+                if (item != ITEM_NONE)
+                {
+                    for (l = 0; l < MAX_MON_ITEMS; l++)
+                    {
+                        if (item == GetMonData(&party[order[j] - 1], MON_DATA_HELD_ITEM + l))
+                            return PARTY_MSG_NO_SAME_HOLD_ITEMS;
+                    }
+
+                }
+            }
         }
     }
 
@@ -8145,15 +8384,18 @@ static void CB2_ChooseMonForMoveRelearner(void)
 
 void DoBattlePyramidMonsHaveHeldItem(void)
 {
-    u8 i;
+    u8 i, j;
 
     gSpecialVar_Result = FALSE;
     for (i = 0; i < FRONTIER_PARTY_SIZE; i++)
     {
-        if (GetMonData(&gParties[B_TRAINER_PLAYER][i], MON_DATA_HELD_ITEM) != ITEM_NONE)
+        for (j = 0; j < MAX_MON_ITEMS; j++)
         {
-            gSpecialVar_Result = TRUE;
-            break;
+            if (GetMonData(&gParties[B_TRAINER_PLAYER][i], MON_DATA_HELD_ITEM + j) != ITEM_NONE)
+            {
+                gSpecialVar_Result = TRUE;
+                break;
+            }
         }
     }
 }

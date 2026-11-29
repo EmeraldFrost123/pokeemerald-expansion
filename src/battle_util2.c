@@ -1,5 +1,6 @@
 #include "global.h"
 #include "battle.h"
+#include "battle_ai_main.h"
 #include "battle_anim.h"
 #include "battle_controllers.h"
 #include "malloc.h"
@@ -78,6 +79,7 @@ void FreeBattleResources(void)
     gFieldTimers.terrain = 0;
     if (gBattleResources != NULL)
     {
+        memset(&gBattleStruct->illusion, 0, sizeof(gBattleStruct->illusion));
         FREE_AND_SET_NULL(gBattleStruct);
         FREE_AND_SET_NULL(gAiBattleData);
         FREE_AND_SET_NULL(gAiThinkingStruct);
@@ -189,7 +191,7 @@ u32 BattlePalace_TryEscapeStatus(enum BattlerId battler)
                 {
                     u32 toSub;
 
-                    if (GetBattlerAbility(battler) == ABILITY_EARLY_BIRD)
+                    if (BattlerHasTrait(battler, ABILITY_EARLY_BIRD))
                         toSub = 2;
                     else
                         toSub = 1;

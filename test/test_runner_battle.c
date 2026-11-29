@@ -31,6 +31,7 @@
 #undef TestRunner_Battle_CheckBattleRecordActionType
 #undef TestRunner_Battle_GetForcedAbility
 #undef TestRunner_Battle_RecordEffectivenessSound
+#undef TestRunner_Battle_GetForcedInnates
 #endif
 
 #define INVALID(fmt, ...) Test_ExitWithResult(TEST_RESULT_INVALID, sourceLine, "%s:%d: " fmt, gTestRunnerState.test->filename, sourceLine, ##__VA_ARGS__)
@@ -2066,13 +2067,22 @@ static void TearDownBattle(void)
 {
     // Zero out the parties, data in them could potentially carry over
     for (enum BattleTrainer trainer = B_TRAINER_PLAYER; trainer < MAX_BATTLE_TRAINERS; trainer++)
+    {
         ZeroPartyMons(gParties[trainer]);
+        gPartiesCount[trainer] = 0;
+    }
     SetCurrentDifficultyLevel(DIFFICULTY_NORMAL);
 
     // Set Battle Controllers to BATTLE_CONTROLLER_NONE
     for (u32 i = 0; i < MAX_BATTLERS_COUNT; i++)
     {
         gBattlerBattleController[i] = BATTLE_CONTROLLER_NONE;
+    }
+
+    // Set battler party indexes to zero
+    for (u32 i = 0; i < MAX_BATTLERS_COUNT; i++)
+    {
+        gBattlerPartyIndexes[i] = 0; // make PARTY_SLOT_0 in upcoming
     }
 
     FreeMonSpritesGfx();
@@ -2529,6 +2539,20 @@ void Ability_(u32 sourceLine, enum Ability ability)
     }
 }
 
+void Innates_(u32 sourceLine, enum Ability innates[MAX_MON_INNATES_INTERNAL])
+{
+    s32 i;
+    INVALID_IF(!DATA.currentMon, "Innates outside of PLAYER/OPPONENT");
+
+    // Overwrites the target pokemon with the given Innate list.
+    // If the list is empty, the pokemon will have no Innates to remain compatible with vanilla tests.
+    for (i = 0; i < MAX_MON_INNATES; i++)
+    {
+        INVALID_IF(innates[i] >= ABILITIES_COUNT, "Illegal ability id: %d", innates[i]);
+        DATA.forcedInnates[DATA.battlerParty][DATA.currentPartyIndex][i] = innates[i];
+    }
+}
+
 void Level_(u32 sourceLine, u32 level)
 {
     // TODO: Preserve any explicitly-set stats.
@@ -2663,6 +2687,23 @@ void Item_(u32 sourceLine, u32 item)
         break;
     default:
         break;
+    }
+}
+
+void Items_(u32 sourceLine, u32 items[MAX_MON_ITEMS_INTERNAL])
+{
+    s32 i;
+    INVALID_IF(!DATA.currentMon, "Item outside of PLAYER/OPPONENT");
+    
+    for (i = 0; i < MAX_MON_ITEMS; i++)
+    {
+        INVALID_IF(items[i] >= ITEMS_COUNT, "Illegal item: %d", items[i]);
+            
+        SetMonData(DATA.currentMon, MON_DATA_HELD_ITEM + i, &items[i]);
+        if (GetItemHoldEffect(items[i]) == HOLD_EFFECT_MEGA_STONE)
+            SetGimmick(sourceLine, DATA.battlerParty, DATA.currentPartyIndex, GIMMICK_MEGA);
+        if (GetItemHoldEffect(items[i]) == HOLD_EFFECT_Z_CRYSTAL)
+            SetGimmick(sourceLine, DATA.battlerParty, DATA.currentPartyIndex, GIMMICK_Z_MOVE);
     }
 }
 
@@ -3039,19 +3080,31 @@ void MoveGetIdAndSlot(enum BattlerId battlerId, struct MoveContext *ctx, u32 *mo
 
     if (ctx->explicitGimmick && ctx->gimmick != GIMMICK_NONE)
     {
-        enum Item item = GetMonData(mon, MON_DATA_HELD_ITEM);
-        enum HoldEffect holdEffect = GetItemHoldEffect(item);
+        enum Item item = ITEM_NONE;
         enum Species species = GetMonData(mon, MON_DATA_SPECIES);
+        bool32 hasMegaStone = FALSE;
+        bool32 hasZCrystal = FALSE;
+
+        for (u32 i = 0; i < MAX_MON_ITEMS; i++)
+        {
+            if (GetItemHoldEffect(GetMonData(mon, MON_DATA_HELD_ITEM + i)) == HOLD_EFFECT_MEGA_STONE)
+                hasMegaStone = TRUE;
+            if (GetItemHoldEffect(GetMonData(mon, MON_DATA_HELD_ITEM + i)) == HOLD_EFFECT_Z_CRYSTAL)
+                {
+                    item = GetMonData(mon, MON_DATA_HELD_ITEM + i);
+                    hasZCrystal = TRUE;
+                }
+        }
 
         // Check invalid item usage.
-        INVALID_IF(ctx->gimmick == GIMMICK_MEGA && holdEffect != HOLD_EFFECT_MEGA_STONE && species != SPECIES_RAYQUAZA, "Cannot Mega Evolve without a Mega Stone");
-        INVALID_IF(ctx->gimmick == GIMMICK_Z_MOVE && holdEffect != HOLD_EFFECT_Z_CRYSTAL, "Cannot use a Z-Move without a Z-Crystal");
+        INVALID_IF(ctx->gimmick == GIMMICK_MEGA && !hasMegaStone && species != SPECIES_RAYQUAZA, "Cannot Mega Evolve without a Mega Stone");
+        INVALID_IF(ctx->gimmick == GIMMICK_Z_MOVE && !hasZCrystal, "Cannot use a Z-Move without a Z-Crystal");
         INVALID_IF(ctx->gimmick == GIMMICK_Z_MOVE && GetItemSecondaryId(item) != GetMoveType(*moveId)
                    && GetSignatureZMove(*moveId, species, item) == MOVE_NONE
                    && *moveId != MOVE_PHOTON_GEYSER, // exception because test won't recognize Ultra Necrozma pre-Burst
                    "Cannot turn %S into a Z-Move with %S", GetMoveName(ctx->move), GetItemName(item));
-        INVALID_IF(ctx->gimmick != GIMMICK_MEGA && holdEffect == HOLD_EFFECT_MEGA_STONE, "Cannot use another gimmick while holding a Mega Stone");
-        INVALID_IF(ctx->gimmick != GIMMICK_Z_MOVE && ctx->gimmick != GIMMICK_ULTRA_BURST && holdEffect == HOLD_EFFECT_Z_CRYSTAL, "Cannot use another gimmick while holding a Z-Crystal");
+        INVALID_IF(ctx->gimmick != GIMMICK_MEGA && hasMegaStone, "Cannot use another gimmick while holding a Mega Stone");
+        INVALID_IF(ctx->gimmick != GIMMICK_Z_MOVE && ctx->gimmick != GIMMICK_ULTRA_BURST && hasZCrystal, "Cannot use another gimmick while holding a Z-Crystal");
 
         // Check multiple gimmick use.
         SetGimmick(sourceLine, Test_GetBattlerTrainer(battlerId), DATA.currentMonIndexes[battlerId], ctx->gimmick);
@@ -3841,6 +3894,11 @@ void ValidateFinally(u32 sourceLine)
 u32 TestRunner_Battle_GetForcedAbility(enum BattleTrainer trainer, u32 partyIndex)
 {
     return DATA.forcedAbilities[trainer][partyIndex];
+}
+
+u32 TestRunner_Battle_GetForcedInnates(u32 array, u32 partyIndex, s32 i)
+{
+    return DATA.forcedInnates[array][partyIndex][i];
 }
 
 u32 TestRunner_Battle_GetForcedEnvironment(void)

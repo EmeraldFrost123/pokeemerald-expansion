@@ -61,12 +61,18 @@ SINGLE_BATTLE_TEST("Type-enhancing items do not increase the power of Struggle",
     enum Item item = ITEM_NONE;
 
     PARAMETRIZE { item = ITEM_NONE; }
-    PARAMETRIZE { item = ITEM_SILK_SCARF; }
+    if (GetConfig(B_UPDATED_MOVE_FLAGS) == GEN_1) {
+        PARAMETRIZE { item = ITEM_SILK_SCARF; }
+    } else {
+        for (u32 j = 0; j < ARRAY_COUNT(sMoveItemTable); j++)
+            PARAMETRIZE { item = sMoveItemTable[j][2]; }
+    }
 
     GIVEN {
         if (item != ITEM_NONE) {
             ASSUME(GetItemHoldEffect(item) == HOLD_EFFECT_TYPE_POWER);
-            ASSUME(GetItemSecondaryId(item) == GetMoveType(MOVE_STRUGGLE));
+            if (GetConfig(B_UPDATED_MOVE_FLAGS) == GEN_1)
+                ASSUME(GetItemSecondaryId(item) == TYPE_NORMAL);
         }
         PLAYER(SPECIES_WOBBUFFET) { Item(item); }
         OPPONENT(SPECIES_WOBBUFFET);
@@ -76,6 +82,83 @@ SINGLE_BATTLE_TEST("Type-enhancing items do not increase the power of Struggle",
         ANIMATION(ANIM_TYPE_MOVE, MOVE_STRUGGLE, player);
         HP_BAR(opponent, captureDamage: &results[i].damage);
     } FINALLY {
-        EXPECT_EQ(results[0].damage, results[1].damage);
+        if (GetConfig(B_UPDATED_MOVE_FLAGS) == GEN_1) {
+            EXPECT_EQ(results[0].damage, results[1].damage);
+        } else {
+            for (u32 j = 0; j < ARRAY_COUNT(sMoveItemTable); j++)
+                EXPECT_EQ(results[0].damage, results[j + 1].damage);
+        }
     }
 }
+
+
+#if MAX_MON_ITEMS > 1
+SINGLE_BATTLE_TEST("Type-enhancing items increase the base power of moves by 20% (Items)", s16 damage)
+{
+    enum Move move = MOVE_NONE;
+    enum Item item = ITEM_NONE;
+    enum Type type = TYPE_NONE;
+
+    for (u32 j = 0; j < ARRAY_COUNT(sMoveItemTable); j++) {
+        PARAMETRIZE { type = sMoveItemTable[j][0]; move = sMoveItemTable[j][1]; item = ITEM_NONE; }
+        PARAMETRIZE { type = sMoveItemTable[j][0]; move = sMoveItemTable[j][1]; item = sMoveItemTable[j][2]; }
+    }
+
+    GIVEN {
+        ASSUME(GetMovePower(move) > 0);
+        if (item != ITEM_NONE) {
+            ASSUME(GetItemHoldEffect(item) == HOLD_EFFECT_TYPE_POWER);
+            ASSUME(GetItemSecondaryId(item) == type);
+        }
+        PLAYER(SPECIES_WOBBUFFET) { Items(ITEM_PECHA_BERRY, item); }
+        OPPONENT(SPECIES_WOBBUFFET);
+    } WHEN {
+        TURN { MOVE(player, move); }
+    } SCENE {
+        HP_BAR(opponent, captureDamage: &results[i].damage);
+    } FINALLY {
+        for (u32 j = 0; j < ARRAY_COUNT(sMoveItemTable); j++) {
+            if (I_TYPE_BOOST_POWER >= GEN_4)
+                EXPECT_MUL_EQ(results[j*2].damage, Q_4_12(1.2), results[(j*2)+1].damage);
+            else
+                EXPECT_MUL_EQ(results[j*2].damage, Q_4_12(1.1), results[(j*2)+1].damage);
+        }
+    }
+}
+
+SINGLE_BATTLE_TEST("Type-enhancing items do not increase the power of Struggle (Items)", s16 damage)
+{
+    enum Item item = ITEM_NONE;
+
+    PARAMETRIZE { item = ITEM_NONE; }
+    if (GetConfig(B_UPDATED_MOVE_FLAGS) == GEN_1) {
+        PARAMETRIZE { item = ITEM_SILK_SCARF; }
+    } else {
+        for (u32 j = 0; j < ARRAY_COUNT(sMoveItemTable); j++)
+            PARAMETRIZE { item = sMoveItemTable[j][2]; }
+    }
+
+    GIVEN {
+        if (item != ITEM_NONE) {
+            ASSUME(GetItemHoldEffect(item) == HOLD_EFFECT_TYPE_POWER);
+            if (GetConfig(B_UPDATED_MOVE_FLAGS) == GEN_1)
+                ASSUME(GetItemSecondaryId(item) == TYPE_NORMAL);
+        }
+        PLAYER(SPECIES_WOBBUFFET) { Items(ITEM_PECHA_BERRY, item); }
+        OPPONENT(SPECIES_WOBBUFFET);
+    } WHEN {
+        TURN { MOVE(player, MOVE_STRUGGLE); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_STRUGGLE, player);
+        HP_BAR(opponent, captureDamage: &results[i].damage);
+    } FINALLY {
+        if (GetConfig(B_UPDATED_MOVE_FLAGS) == GEN_1) {
+            EXPECT_EQ(results[0].damage, results[1].damage);
+        } else {
+            for (u32 j = 0; j < ARRAY_COUNT(sMoveItemTable); j++)
+                EXPECT_EQ(results[0].damage, results[j + 1].damage);
+        }
+    }
+}
+
+#endif

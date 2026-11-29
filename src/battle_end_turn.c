@@ -8,6 +8,7 @@
 #include "battle_stat_change.h"
 #include "battle_gimmick.h"
 #include "battle_scripts.h"
+#include "test_runner.h"
 #include "constants/battle.h"
 #include "constants/battle_string_ids.h"
 #include "constants/abilities.h"
@@ -101,8 +102,9 @@ static bool32 HandleEndTurnWeatherDamage(enum BattlerId battler)
 {
     bool32 effect = FALSE;
 
-    enum Ability ability = GetBattlerAbility(battler);
     enum BattleWeather currBattleWeather = GetBattleWeather(gBattleWeather);
+    enum Ability battlerTraits[MAX_MON_TRAITS];
+    STORE_BATTLER_TRAITS(battler);
 
     if (currBattleWeather == BATTLE_WEATHER_NONE)
     {
@@ -126,30 +128,30 @@ static bool32 HandleEndTurnWeatherDamage(enum BattlerId battler)
     case BATTLE_WEATHER_RAIN:
     case BATTLE_WEATHER_RAIN_PRIMAL:
     case BATTLE_WEATHER_RAIN_DOWNPOUR:
-        if (ability == ABILITY_DRY_SKIN || ability == ABILITY_RAIN_DISH)
+        if (SearchTraits(battlerTraits, ABILITY_DRY_SKIN) || SearchTraits(battlerTraits, ABILITY_RAIN_DISH))
         {
-            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, ability, MOVE_NONE, TRUE))
+            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, MOVE_NONE, TRUE))
                 effect = TRUE;
         }
         break;
     case BATTLE_WEATHER_SUN:
     case BATTLE_WEATHER_SUN_PRIMAL:
-        if (ability == ABILITY_DRY_SKIN || ability == ABILITY_SOLAR_POWER)
+        if (SearchTraits(battlerTraits, ABILITY_DRY_SKIN) || SearchTraits(battlerTraits, ABILITY_SOLAR_POWER))
         {
-            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, ability, MOVE_NONE, TRUE))
+            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, MOVE_NONE, TRUE))
                 effect = TRUE;
         }
         break;
     case BATTLE_WEATHER_SANDSTORM:
-        if (ability != ABILITY_SAND_VEIL
-         && ability != ABILITY_SAND_FORCE
-         && ability != ABILITY_SAND_RUSH
-         && ability != ABILITY_OVERCOAT
+        if (!BattlerHasTrait(battler, ABILITY_SAND_VEIL)
+         && !BattlerHasTrait(battler, ABILITY_SAND_FORCE)
+         && !BattlerHasTrait(battler, ABILITY_SAND_RUSH)
+         && !BattlerHasTrait(battler, ABILITY_OVERCOAT)
          && !IS_BATTLER_ANY_TYPE(battler, TYPE_ROCK, TYPE_GROUND, TYPE_STEEL)
          && gBattleMons[battler].volatiles.semiInvulnerable != STATE_UNDERGROUND
          && gBattleMons[battler].volatiles.semiInvulnerable != STATE_UNDERWATER
-         && GetBattlerHoldEffect(battler) != HOLD_EFFECT_SAFETY_GOGGLES
-         && !IsAbilityAndRecord(battler, ability, ABILITY_MAGIC_GUARD))
+         && !BattlerHasHoldItemEffect(battler, HOLD_EFFECT_SAFETY_GOGGLES, TRUE)
+         && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
         {
             SetPassiveDamageAmount(battler, GetNonDynamaxMaxHP(battler) / 16);
             gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_SANDSTORM;
@@ -159,20 +161,20 @@ static bool32 HandleEndTurnWeatherDamage(enum BattlerId battler)
         break;
     case BATTLE_WEATHER_HAIL:
     case BATTLE_WEATHER_SNOW:
-        if (ability == ABILITY_ICE_BODY)
+        if (SearchTraits(battlerTraits, ABILITY_ICE_BODY))
         {
-            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, ability, MOVE_NONE, TRUE))
+            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, MOVE_NONE, TRUE))
                 effect = TRUE;
         }
         else if (currBattleWeather == BATTLE_WEATHER_HAIL)
         {
-            if (ability != ABILITY_SNOW_CLOAK
-             && ability != ABILITY_OVERCOAT
+            if (!BattlerHasTrait(battler, ABILITY_SNOW_CLOAK)
+             && !BattlerHasTrait(battler, ABILITY_OVERCOAT)
              && !IS_BATTLER_OF_TYPE(battler, TYPE_ICE)
              && gBattleMons[battler].volatiles.semiInvulnerable != STATE_UNDERGROUND
              && gBattleMons[battler].volatiles.semiInvulnerable != STATE_UNDERWATER
-             && GetBattlerHoldEffect(battler) != HOLD_EFFECT_SAFETY_GOGGLES
-             && !IsAbilityAndRecord(battler, ability, ABILITY_MAGIC_GUARD))
+             && !BattlerHasHoldItemEffect(gBattlerAttacker, HOLD_EFFECT_SAFETY_GOGGLES, TRUE)
+             && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
             {
                 SetPassiveDamageAmount(battler, GetNonDynamaxMaxHP(battler) / 16);
                 gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_HAIL;
@@ -273,7 +275,7 @@ static bool32 HandleEndTurnFutureSight(enum BattlerId battler)
         if (IsFutureSightAttackerInParty(gBattlerAttacker, gBattlerTarget))
             gSpecialStatuses[gBattlerAttacker].attackerInParty = TRUE;
         else
-            SetTypeBeforeUsingMove(gCurrentMove, gBattlerAttacker, GetBattlerAbility(gBattlerAttacker), GetBattlerHoldEffect(gBattlerAttacker));
+            SetTypeBeforeUsingMove(gCurrentMove, gBattlerAttacker);
 
         gBattleScripting.animTurn = 1; // to play correct anim
         BattleScriptCall(BattleScript_MonTookFutureAttack);
@@ -349,7 +351,7 @@ static bool32 HandleEndTurnFirstEventBlock(enum BattlerId battler)
         if (gSideStatuses[side] & SIDE_STATUS_DAMAGE_NON_TYPES)
         {
             if (!IS_BATTLER_OF_TYPE(battler, gSideTimers[side].damageNonTypesType)
-             && !IsAbilityAndRecord(battler, GetBattlerAbility(battler), ABILITY_MAGIC_GUARD))
+             && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
             {
                 SetPassiveDamageAmount(battler, GetNonDynamaxMaxHP(battler) / 6);
                 ChooseDamageNonTypesString(gSideTimers[side].damageNonTypesType);
@@ -363,7 +365,7 @@ static bool32 HandleEndTurnFirstEventBlock(enum BattlerId battler)
         side = GetBattlerSide(battler);
         if ((gSideStatuses[side] & SIDE_STATUS_SEA_OF_FIRE)
          && !IS_BATTLER_OF_TYPE(battler, TYPE_FIRE)
-         && !IsAbilityAndRecord(battler, GetBattlerAbility(battler), ABILITY_MAGIC_GUARD))
+         && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
         {
             gBattlerAttacker = battler;
             SetPassiveDamageAmount(battler, GetNonDynamaxMaxHP(battler) / 8);
@@ -403,7 +405,7 @@ static bool32 HandleEndTurnFirstEventBlock(enum BattlerId battler)
          && !IsBattlerAtMaxHp(battler)
          && !gBattleMons[battler].volatiles.healBlockTimer
          && !IsSemiInvulnerable(battler, CHECK_ALL)
-         && IsBattlerGrounded(battler, GetBattlerAbility(battler), GetBattlerHoldEffect(battler)))
+         && IsBattlerGrounded(battler))
         {
             SetHealAmount(battler, GetNonDynamaxMaxHP(battler) / 16);
             BattleScriptCall(BattleScript_GrassyTerrainHeals);
@@ -413,24 +415,21 @@ static bool32 HandleEndTurnFirstEventBlock(enum BattlerId battler)
         break;
     case FIRST_EVENT_BLOCK_ABILITIES:
     {
-        enum Ability ability = GetBattlerAbility(battler);
-        switch (ability)
-        {
-        case ABILITY_HEALER:
-        case ABILITY_HYDRATION:
-        case ABILITY_SHED_SKIN:
-            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, ability, MOVE_NONE, TRUE))
+        if (BattlerHasTrait(battler, ABILITY_HEALER)
+         || BattlerHasTrait(battler, ABILITY_HYDRATION)
+         || BattlerHasTrait(battler, ABILITY_SHED_SKIN))
+            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, MOVE_NONE, TRUE))
                 effect = TRUE;
-            break;
-        default:
-            break;
-        }
-        gBattleStruct->eventState.endTurnBlock++;
+
+        if (effect == FALSE) //Loop End Turn abilities until none activate anymore (Multi)
+            gBattleStruct->eventState.endTurnBlock++;
         break;
     }
     case FIRST_EVENT_BLOCK_HEAL_ITEMS:
-        if (ItemBattleEffects(battler, 0, GetBattlerHoldEffect(battler), IsLeftoversActivation))
-            effect = TRUE;
+        if (BattlerHasHoldItemEffect(battler, HOLD_EFFECT_LEFTOVERS, TRUE)
+         || BattlerHasHoldItemEffect(battler, HOLD_EFFECT_BLACK_SLUDGE, TRUE))
+            if (ItemBattleEffects(battler, 0, IsLeftoversActivation))
+                effect = TRUE;
         gBattleStruct->eventState.endTurnBlock = 0;
         gBattleStruct->eventState.endTurnBattler++;
         break;
@@ -492,7 +491,7 @@ static bool32 HandleEndTurnLeechSeed(enum BattlerId battler)
 
     if (IsBattlerPresent(drainedBattler)
      && IsBattlerPresent(receiverBattler)
-     && !IsAbilityAndRecord(drainedBattler, GetBattlerAbility(drainedBattler), ABILITY_MAGIC_GUARD))
+     && !IsAbilityAndRecord(drainedBattler, ABILITY_MAGIC_GUARD))
     {
         gBattlerAttacker = receiverBattler;
         gBattlerAbility = gBattleScripting.battler = drainedBattler;
@@ -502,11 +501,12 @@ static bool32 HandleEndTurnLeechSeed(enum BattlerId battler)
         s32 drainAmount = GetNonDynamaxMaxHP(drainedBattler) / 8;
         s32 healAmount = GetDrainedBigRootHp(receiverBattler, drainAmount);
 
-        if (GetBattlerAbility(drainedBattler) == ABILITY_LIQUID_OOZE)
+        if (BattlerHasTrait(drainedBattler, ABILITY_LIQUID_OOZE))
         {
             SetPassiveDamageAmount(drainedBattler, drainAmount);
             SetPassiveDamageAmount(receiverBattler, healAmount);
             gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_LEECH_SEED_OOZE;
+            PushTraitStack(drainedBattler, ABILITY_LIQUID_OOZE);
             BattleScriptCall(BattleScript_LeechSeedTurnDrainLiquidOoze);
         }
         else if (gBattleMons[receiverBattler].volatiles.healBlockTimer)
@@ -529,20 +529,18 @@ static bool32 HandleEndTurnLeechSeed(enum BattlerId battler)
 static bool32 HandleEndTurnPoison(enum BattlerId battler)
 {
     bool32 effect = FALSE;
-
-    enum Ability ability = GetBattlerAbility(battler);
     bool32 isToxicPoison = gBattleMons[battler].status1 & STATUS1_TOXIC_POISON;
 
     gBattleStruct->eventState.endTurnBattler++;
 
     if (IsBattlerPresent(battler) && (gBattleMons[battler].status1 & STATUS1_POISON || isToxicPoison))
     {
-        if (IsAbilityAndRecord(battler, ability, ABILITY_MAGIC_GUARD))
+        if (IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
         {
             if (isToxicPoison && (gBattleMons[battler].status1 & STATUS1_TOXIC_COUNTER) != STATUS1_TOXIC_TURN(15)) // not 16 turns
                 gBattleMons[battler].status1 += STATUS1_TOXIC_TURN(1);
         }
-        else if (ability == ABILITY_POISON_HEAL)
+        else if (BattlerHasTrait(battler, ABILITY_POISON_HEAL))
         {
             if (isToxicPoison && (gBattleMons[battler].status1 & STATUS1_TOXIC_COUNTER) != STATUS1_TOXIC_TURN(15)) // not 16 turns
                 gBattleMons[battler].status1 += STATUS1_TOXIC_TURN(1);
@@ -550,6 +548,7 @@ static bool32 HandleEndTurnPoison(enum BattlerId battler)
             if (!IsBattlerAtMaxHp(battler) && !gBattleMons[battler].volatiles.healBlockTimer)
             {
                 SetHealAmount(battler, GetNonDynamaxMaxHP(battler) / 8);
+                PushTraitStack(battler, ABILITY_POISON_HEAL);
                 BattleScriptCall(BattleScript_PoisonHealActivates);
                 effect = TRUE;
             }
@@ -578,22 +577,21 @@ static bool32 HandleEndTurnBurn(enum BattlerId battler)
 {
     bool32 effect = FALSE;
 
-    enum Ability ability = GetBattlerAbility(battler);
-
     gBattleStruct->eventState.endTurnBattler++;
 
     if (gBattleMons[battler].status1 & STATUS1_BURN
      && IsBattlerPresent(battler)
-     && !IsAbilityAndRecord(battler, ability, ABILITY_MAGIC_GUARD))
+     && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
     {
         s32 burnDamage = GetNonDynamaxMaxHP(battler) / ((GetConfig(B_BURN_DAMAGE) >= GEN_7 || GetConfig(B_BURN_DAMAGE) == GEN_1) ? 16 : 8);
-        if (ability == ABILITY_HEATPROOF)
+        if (BattlerHasTrait(battler, ABILITY_HEATPROOF))
         {
             if (burnDamage > (burnDamage / 2) + 1) // Record ability if the burn takes less damage than it normally would.
                 RecordAbilityBattle(battler, ABILITY_HEATPROOF);
             burnDamage /= 2;
         }
         SetPassiveDamageAmount(battler, burnDamage);
+        PushTraitStack(battler, ABILITY_HEATPROOF);
         BattleScriptCall(BattleScript_BurnTurnDmg);
         effect = TRUE;
     }
@@ -609,7 +607,7 @@ static bool32 HandleEndTurnFrostbite(enum BattlerId battler)
 
     if (gBattleMons[battler].status1 & STATUS1_FROSTBITE
      && IsBattlerPresent(battler)
-     && !IsAbilityAndRecord(battler, GetBattlerAbility(battler), ABILITY_MAGIC_GUARD))
+     && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
     {
         SetPassiveDamageAmount(battler, GetNonDynamaxMaxHP(battler) / ((GetConfig(B_BURN_DAMAGE) >= GEN_7 || GetConfig(B_BURN_DAMAGE) == GEN_1) ? 16 : 8));
         BattleScriptCall(BattleScript_FrostbiteTurnDmg);
@@ -627,9 +625,9 @@ static bool32 HandleEndTurnNightmare(enum BattlerId battler)
 
     if (gBattleMons[battler].volatiles.nightmare
      && IsBattlerPresent(battler)
-     && !IsAbilityAndRecord(battler, GetBattlerAbility(battler), ABILITY_MAGIC_GUARD))
+     && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
     {
-        if (IsAsleepOrComatose(battler, GetBattlerAbility(battler)))
+        if (IsAsleepOrComatose(battler))
         {
             SetPassiveDamageAmount(battler, GetNonDynamaxMaxHP(battler) / 4);
             BattleScriptCall(BattleScript_NightmareTurnDmg);
@@ -652,7 +650,7 @@ static bool32 HandleEndTurnCurse(enum BattlerId battler)
 
     if (gBattleMons[battler].volatiles.cursed
      && IsBattlerPresent(battler)
-     && !IsAbilityAndRecord(battler, GetBattlerAbility(battler), ABILITY_MAGIC_GUARD))
+     && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
     {
         SetPassiveDamageAmount(battler, GetNonDynamaxMaxHP(battler) / 4);
         BattleScriptCall(BattleScript_CurseTurnDmg);
@@ -674,7 +672,7 @@ static bool32 HandleEndTurnWrap(enum BattlerId battler)
         if (gBattleMons[battler].volatiles.wrapTurns != 0)
         {
             gBattleMons[battler].volatiles.wrapTurns--;
-            if (IsAbilityAndRecord(battler, GetBattlerAbility(battler), ABILITY_MAGIC_GUARD))
+            if (IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
                 return effect;
 
             gBattleScripting.animArg1 = gBattleMons[battler].volatiles.wrappedMove;
@@ -682,8 +680,9 @@ static bool32 HandleEndTurnWrap(enum BattlerId battler)
             PREPARE_MOVE_BUFFER(gBattleTextBuff1, gBattleMons[battler].volatiles.wrappedMove);
             BattleScriptCall(BattleScript_WrapTurnDmg);
             s32 bindDamage = 0;
-            if (gBattleMons[battler].volatiles.wrappedBindingBand)
-                bindDamage = GetNonDynamaxMaxHP(battler) / (GetConfig(B_BINDING_DAMAGE) >= GEN_6 ? 6 : 8);
+            if (gBattleMons[battler].volatiles.wrappedBindingBand > 0)
+                bindDamage = GetNonDynamaxMaxHP(battler) / (GetConfig(B_BINDING_DAMAGE) >= GEN_6 ? 6 - (gBattleMons[battler].volatiles.wrappedBindingBand - 1)
+                                                                                                 : 8 - (gBattleMons[battler].volatiles.wrappedBindingBand - 1));
             else
                 bindDamage = GetNonDynamaxMaxHP(battler) / (GetConfig(B_BINDING_DAMAGE) >= GEN_6 ? 8 : 16);
             SetPassiveDamageAmount(battler, bindDamage);
@@ -708,7 +707,7 @@ static bool32 HandleEndTurnSaltCure(enum BattlerId battler)
 
     if (gBattleMons[battler].volatiles.saltCure
      && IsBattlerPresent(battler)
-     && !IsAbilityAndRecord(battler, GetBattlerAbility(battler), ABILITY_MAGIC_GUARD))
+     && !IsAbilityAndRecord(battler, ABILITY_MAGIC_GUARD))
     {
         s32 saltCureDamage = 0;
         if (IS_BATTLER_ANY_TYPE(battler, TYPE_STEEL, TYPE_WATER))
@@ -924,8 +923,6 @@ static bool32 HandleEndTurnYawn(enum BattlerId battler)
 {
     bool32 effect = FALSE;
 
-    enum Ability ability = GetBattlerAbility(battler);
-
     gBattleStruct->eventState.endTurnBattler++;
 
     if (gBattleMons[battler].volatiles.yawn > 0)
@@ -933,19 +930,18 @@ static bool32 HandleEndTurnYawn(enum BattlerId battler)
         gBattleMons[battler].volatiles.yawn--;
         if (!gBattleMons[battler].volatiles.yawn
          && !(gBattleMons[battler].status1 & STATUS1_ANY)
-         && ability != ABILITY_VITAL_SPIRIT
-         && ability != ABILITY_INSOMNIA
+         && !BattlerHasTrait(battler, ABILITY_VITAL_SPIRIT)
+         && !BattlerHasTrait(battler, ABILITY_INSOMNIA)
          && !UproarWakeUpCheck(battler)
-         && !IsLeafGuardProtected(battler, ability))
+         && !IsLeafGuardProtected(battler))
         {
             gEffectBattler = gBattlerTarget = battler;
-            enum HoldEffect holdEffect = GetBattlerHoldEffect(battler);
-            if (IsElectricTerrainAffected(battler, ability, holdEffect, gFieldTimers.terrain))
+            if (IsElectricTerrainAffected(battler, gFieldTimers.terrain))
             {
                 gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_TERRAINPREVENTS_ELECTRIC;
                 BattleScriptCall(BattleScript_TerrainPrevents);
             }
-            else if (IsMistyTerrainAffected(battler, ability, holdEffect, gFieldTimers.terrain))
+            else if (IsMistyTerrainAffected(battler, gFieldTimers.terrain))
             {
                 gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_TERRAINPREVENTS_MISTY;
                 BattleScriptCall(BattleScript_TerrainPrevents);
@@ -959,6 +955,7 @@ static bool32 HandleEndTurnYawn(enum BattlerId battler)
                 gBattleScripting.battler--;
                 gLastUsedAbility = ABILITY_SWEET_VEIL;
                 gBattlerAbility = gBattleScripting.battler;
+                PushTraitStack(gBattleScripting.battler, ABILITY_SWEET_VEIL);
                 RecordAbilityBattle(gBattleScripting.battler, ABILITY_SWEET_VEIL);
                 BattleScriptCall(BattleScript_ImmunityProtectedRet);
             }
@@ -1286,7 +1283,7 @@ static bool32 HandleEndTurnThirdEventBlock(enum BattlerId battler)
                 if (GetConfig(B_UPROAR) >= GEN_5) // This effect is only present in pre-Gen 5 Uproar
                     break;
 
-                bool32 hasSoundproof = GetConfig(B_UPROAR_IGNORE_SOUNDPROOF) < GEN_5 && GetBattlerAbility(gEffectBattler) == ABILITY_SOUNDPROOF;
+                bool32 hasSoundproof = GetConfig(B_UPROAR_IGNORE_SOUNDPROOF) < GEN_5 && BattlerHasTrait(gEffectBattler, ABILITY_SOUNDPROOF);
 
                 if ((gBattleMons[gEffectBattler].status1 & STATUS1_SLEEP)
                  && !hasSoundproof)
@@ -1328,34 +1325,53 @@ static bool32 HandleEndTurnThirdEventBlock(enum BattlerId battler)
         break;
     case THIRD_EVENT_BLOCK_ABILITIES:
     {
-        enum Ability ability = GetBattlerAbility(battler);
-        switch (ability)
-        {
-        case ABILITY_TRUANT: // Not fully accurate but it has to be handled somehow. TODO: Implement the correct gen5+ behavior
-        case ABILITY_CUD_CHEW:
-        case ABILITY_SLOW_START:
-        case ABILITY_BAD_DREAMS:
-        case ABILITY_BALL_FETCH:
-        case ABILITY_HARVEST:
-        case ABILITY_MOODY:
-        case ABILITY_PICKUP:
-        case ABILITY_SPEED_BOOST:
-            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, ability, MOVE_NONE, TRUE))
+        enum Ability battlerTraits[MAX_MON_TRAITS];
+        STORE_BATTLER_TRAITS(battler);
+
+        if (SearchTraits(battlerTraits, ABILITY_TRUANT) // Not fully accurate but it has to be handled somehow. TODO: Implement the correct gen5+ behavior
+         || SearchTraits(battlerTraits, ABILITY_CUD_CHEW)
+         || SearchTraits(battlerTraits, ABILITY_SLOW_START)
+         || SearchTraits(battlerTraits, ABILITY_BAD_DREAMS)
+         || SearchTraits(battlerTraits, ABILITY_BALL_FETCH)
+         || SearchTraits(battlerTraits, ABILITY_HARVEST)
+         || SearchTraits(battlerTraits, ABILITY_MOODY)
+         || SearchTraits(battlerTraits, ABILITY_PICKUP)
+         || SearchTraits(battlerTraits, ABILITY_SPEED_BOOST))
+            if (AbilityBattleEffects(ABILITYEFFECT_ENDTURN, battler, MOVE_NONE, TRUE))
                 effect = TRUE;
-            break;
-        default:
-            break;
-        }
-        gBattleStruct->eventState.endTurnBlock++;
+
+        if (effect == FALSE) //Loop End Turn abilities until none activate anymore (Multi)
+            gBattleStruct->eventState.endTurnBlock++;
+
+        if (SearchTraits(battlerTraits, ABILITY_TRUANT)
+         || SearchTraits(battlerTraits, ABILITY_CUD_CHEW)
+         || SearchTraits(battlerTraits, ABILITY_SLOW_START)
+         || SearchTraits(battlerTraits, ABILITY_BAD_DREAMS)
+         || SearchTraits(battlerTraits, ABILITY_BALL_FETCH)
+         || SearchTraits(battlerTraits, ABILITY_HARVEST)
+         || SearchTraits(battlerTraits, ABILITY_MOODY)
+         || SearchTraits(battlerTraits, ABILITY_PICKUP)
+         || SearchTraits(battlerTraits, ABILITY_SPEED_BOOST))
+            effect = TRUE; // Set effect again outside above loop
         break;
     }
     case THIRD_EVENT_BLOCK_ITEMS:
-        if (ItemBattleEffects(battler, 0, GetBattlerHoldEffect(battler), IsOrbsWhiteHerbActivation))
-            effect = TRUE;
+        if ((BattlerHasHoldItemEffect(battler, HOLD_EFFECT_FLAME_ORB, TRUE)
+         || BattlerHasHoldItemEffect(battler, HOLD_EFFECT_STICKY_BARB, TRUE)
+         || BattlerHasHoldItemEffect(battler, HOLD_EFFECT_TOXIC_ORB, TRUE)
+         || BattlerHasHoldItemEffect(battler, HOLD_EFFECT_WHITE_HERB, TRUE))
+         && ItemBattleEffects(battler, 0, IsOrbsWhiteHerbActivation))
+                effect = TRUE;
+
         gBattleStruct->eventState.endTurnBlock = 0;
         gBattleStruct->eventState.endTurnBattler++;
         break;
     }
+
+    #if TESTING
+        if (gTestRunnerEnabled)
+            gBattleMons[battler].item = gBattleMons[battler].items[0];
+    #endif
 
     return effect;
 }
@@ -1364,7 +1380,7 @@ static bool32 HandleEndTurnOpportunist(enum BattlerId battler)
 {
     bool32 effect = FALSE;
 
-    if (IsBattlerPresent(battler) && AbilityBattleEffects(ABILITYEFFECT_OPPORTUNIST, battler, GetBattlerAbility(battler), MOVE_NONE, TRUE))
+    if (IsBattlerPresent(battler) && AbilityBattleEffects(ABILITYEFFECT_OPPORTUNIST, battler, MOVE_NONE, TRUE))
         effect = TRUE;
 
     gBattleStruct->eventState.endTurnBattler++;
@@ -1375,7 +1391,7 @@ static bool32 HandleEndTurnMirrorHerb(enum BattlerId battler)
 {
     bool32 effect = FALSE;
 
-    if (IsBattlerPresent(battler) && ItemBattleEffects(battler, 0, GetBattlerHoldEffect(battler), IsMirrorHerbActivation))
+    if (IsBattlerPresent(battler) && ItemBattleEffects(battler, 0, IsMirrorHerbActivation))
         effect = TRUE;
 
     gBattleStruct->eventState.endTurnBattler++;
@@ -1391,32 +1407,49 @@ static bool32 HandleEndTurnFormChange(enum BattlerId battler)
     if (!IsBattlerAlive(battler))
         return FALSE;
 
-    enum Ability ability = GetBattlerAbility(battler);
-
-    if (TryBattleFormChange(battler, FORM_CHANGE_BATTLE_TURN_END, ability)
-        || TryBattleFormChange(battler, FORM_CHANGE_BATTLE_HP_PERCENT_TURN_END, ability))
+    if (TryBattleFormChange(battler, FORM_CHANGE_BATTLE_TURN_END)
+        || TryBattleFormChange(battler, FORM_CHANGE_BATTLE_HP_PERCENT_TURN_END))
     {
         gBattleScripting.battler = battler;
-        gBattleScripting.abilityPopupOverwrite = ability; // To prevent the new form's ability from pop up
-        switch (ability)
+        
+        enum Ability battlerTraits[MAX_MON_TRAITS];
+        STORE_BATTLER_TRAITS(battler);
+
+        if (SearchTraits(battlerTraits, ABILITY_POWER_CONSTRUCT))
         {
-        case ABILITY_POWER_CONSTRUCT:
+            gBattleScripting.abilityPopupOverwrite = ABILITY_POWER_CONSTRUCT; // To prevent the new form's ability from pop up
+            PushTraitStack(battler, ABILITY_POWER_CONSTRUCT);
             BattleScriptCall(BattleScript_PowerConstruct);
-            break;
-        case ABILITY_HUNGER_SWITCH:
+        }
+        else if (SearchTraits(battlerTraits, ABILITY_HUNGER_SWITCH))
+        {
+            gBattleScripting.abilityPopupOverwrite = ABILITY_HUNGER_SWITCH; // To prevent the new form's ability from pop up
+            PushTraitStack(battler, ABILITY_HUNGER_SWITCH);
             BattleScriptCall(BattleScript_BattlerFormChangeNoPopup);
-            break;
-        case ABILITY_ZEN_MODE:
+        }
+        else if (SearchTraits(battlerTraits, ABILITY_ZEN_MODE))
+        {
             if (gBattleMons[battler].species == SPECIES_DARMANITAN_ZEN
             || gBattleMons[battler].species == SPECIES_DARMANITAN_GALAR_ZEN)
                 gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_ZEN_MODE_TRIGGERED;
             else
                 gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_ZEN_MODE_ENDED;
+
+            gBattleScripting.abilityPopupOverwrite = ABILITY_ZEN_MODE; // To prevent the new form's ability from pop up
+            PushTraitStack(battler, ABILITY_ZEN_MODE);
             BattleScriptCall(BattleScript_ZenMode);
-            break;
-        default:
+        }
+        else if (SearchTraits(battlerTraits, ABILITY_SCHOOLING))
+        {  
+            gBattleScripting.abilityPopupOverwrite = ABILITY_SCHOOLING; // To prevent the new form's ability from pop up
+            PushTraitStack(battler, ABILITY_SCHOOLING);
             BattleScriptCall(BattleScript_BattlerFormChange); // Generic animation
-            break;
+        }
+        else if (SearchTraits(battlerTraits, ABILITY_SHIELDS_DOWN))
+        {
+            gBattleScripting.abilityPopupOverwrite = ABILITY_SHIELDS_DOWN; // To prevent the new form's ability from pop up
+            PushTraitStack(battler, ABILITY_SHIELDS_DOWN);
+            BattleScriptCall(BattleScript_BattlerFormChange); // Generic animation
         }
         effect = TRUE;
     }
@@ -1616,12 +1649,10 @@ static bool32 (*const sEndTurnEffectHandlers[])(enum BattlerId battler) =
 static bool32 HandleEndTurnEmergencyExit(enum BattlerId battler)
 {
     bool32 effect = FALSE;
-    enum Ability ability = GetBattlerAbility(battler);
 
-    if (EmergencyExitCanBeTriggered(battler, ability))
+    if (EmergencyExitCanBeTriggered(battler))
     {
         gBattleScripting.battler = gBattlerAbility = battler;
-        gLastUsedAbility = ability;
         gSpecialStatuses[battler].queuedSwitch = QUEUED_SWITCH_OPEN_PARTY_SCREEN;
         BattleScriptCall(BattleScript_EmergencyExit);
         effect = TRUE;

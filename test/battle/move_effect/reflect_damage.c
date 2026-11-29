@@ -267,7 +267,32 @@ SINGLE_BATTLE_TEST("Reflect Damage: Counter works when surviving OHKO move with 
 
 // Gen 1
 TO_DO_BATTLE_TEST("Reflect Damage: Counter can only counter Normal and Fighting-type moves (Gen 1)");
-TO_DO_BATTLE_TEST("Reflect Damage: Counter can hit ghost-type Pokémon (Gen 1)");
+SINGLE_BATTLE_TEST("Reflect Damage moves can hit Pokémon immune to their type (Gen 1)")
+{
+    enum Move attackMove;
+    enum Move reflectMove;
+    enum Species targetSpecies;
+    s16 damage;
+    s16 reflectedDamage;
+
+    PARAMETRIZE { attackMove = MOVE_POUND; reflectMove = MOVE_COUNTER; targetSpecies = SPECIES_GASTLY; }
+    PARAMETRIZE { attackMove = MOVE_ROUND; reflectMove = MOVE_MIRROR_COAT; targetSpecies = SPECIES_UMBREON; }
+
+    GIVEN {
+        WITH_CONFIG(B_FIXED_DMG_IGNORES_TYPE, GEN_1);
+        PLAYER(SPECIES_WOBBUFFET) { MaxHP(1000); HP(1000); }
+        OPPONENT(targetSpecies) { MaxHP(1000); HP(1000); }
+    } WHEN {
+        TURN { MOVE(opponent, attackMove); MOVE(player, reflectMove); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, attackMove, opponent);
+        HP_BAR(player, captureDamage: &damage);
+        ANIMATION(ANIM_TYPE_MOVE, reflectMove, player);
+        HP_BAR(opponent, captureDamage: &reflectedDamage);
+    } THEN {
+        EXPECT_MUL_EQ(damage, Q_4_12(2.0), reflectedDamage);
+    }
+}
 TO_DO_BATTLE_TEST("Reflect Damage: Counter can return damage dealt to a substitute (Gen 1)");
 
 // Gen 2-3
@@ -633,3 +658,177 @@ SINGLE_BATTLE_TEST("Reflect Damage: Metal Burst works when surviving OHKO move w
         EXPECT_EQ(metalBurstDmg, 1);
     }
 }
+
+
+
+#if MAX_MON_TRAITS > 1
+SINGLE_BATTLE_TEST("Reflect Damage: Counter deals 1 damage when the attack received is blocked by Disguise (Traits)")
+{
+    s16 counterDmg;
+    GIVEN {
+        ASSUME(GetMoveCategory(MOVE_SHADOW_SNEAK) == DAMAGE_CATEGORY_PHYSICAL);
+        PLAYER(SPECIES_MIMIKYU) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_DISGUISE); }
+        OPPONENT(SPECIES_WOBBUFFET);
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_SHADOW_SNEAK); MOVE(player, MOVE_COUNTER); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SHADOW_SNEAK, opponent);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_COUNTER, player);
+        HP_BAR(opponent, captureDamage: &counterDmg);
+    } THEN {
+        EXPECT_EQ(counterDmg, 1);
+    }
+}
+
+SINGLE_BATTLE_TEST("Reflect Damage: Counter works when surviving OHKO move with Disguise (Traits)")
+{
+    s16 counterDmg;
+    GIVEN {
+        WITH_CONFIG(B_DISGUISE_HP_LOSS, GEN_8);
+        ASSUME(GetMoveCategory(MOVE_FISSURE) == DAMAGE_CATEGORY_PHYSICAL);
+        PLAYER(SPECIES_MIMIKYU_DISGUISED) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_DISGUISE); MaxHP(64); HP(64);};
+        OPPONENT(SPECIES_WOBBUFFET) {MaxHP(500); HP(500);};
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_FISSURE); MOVE(player, MOVE_COUNTER); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_FISSURE, opponent);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_COUNTER, player);
+        HP_BAR(opponent, captureDamage: &counterDmg);
+    } THEN {
+        EXPECT_EQ(counterDmg, 1);
+    }
+}
+
+SINGLE_BATTLE_TEST("Reflect Damage: Mirror Coat deals 1 damage when the attack received is blocked by Disguise (Traits)")
+{
+    s16 mirrorCoatDmg;
+    GIVEN {
+        ASSUME(GetMoveCategory(MOVE_HEX) == DAMAGE_CATEGORY_SPECIAL);
+        PLAYER(SPECIES_MIMIKYU) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_DISGUISE); }
+        OPPONENT(SPECIES_WOBBUFFET);
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_HEX); MOVE(player, MOVE_MIRROR_COAT); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_HEX, opponent);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_MIRROR_COAT, player);
+        HP_BAR(opponent, captureDamage: &mirrorCoatDmg);
+    } THEN {
+        EXPECT_EQ(mirrorCoatDmg, 1);
+    }
+}
+
+SINGLE_BATTLE_TEST("Reflect Damage: Mirror Coat works when surviving OHKO move with Disguise (Traits)")
+{
+    s16 mirrorCoatDmg;
+    GIVEN {
+        WITH_CONFIG(B_DISGUISE_HP_LOSS, GEN_8);
+        ASSUME(GetMoveCategory(MOVE_SHEER_COLD) == DAMAGE_CATEGORY_SPECIAL);
+        PLAYER(SPECIES_MIMIKYU_DISGUISED) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_DISGUISE); MaxHP(64); HP(64);};
+        OPPONENT(SPECIES_WOBBUFFET) {MaxHP(500); HP(500);};
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_SHEER_COLD); MOVE(player, MOVE_MIRROR_COAT); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SHEER_COLD, opponent);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_MIRROR_COAT, player);
+        HP_BAR(opponent, captureDamage: &mirrorCoatDmg);
+    } THEN {
+        EXPECT_EQ(mirrorCoatDmg, 1);
+    }
+}
+
+SINGLE_BATTLE_TEST("Reflect Damage: Metal Burst deals 1 damage when the attack received is blocked by Disguise (Traits)")
+{
+    s16 metalBurstDmg;
+    GIVEN {
+        PLAYER(SPECIES_MIMIKYU) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_DISGUISE); }
+        OPPONENT(SPECIES_WOBBUFFET);
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_HEX); MOVE(player, MOVE_METAL_BURST); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_HEX, opponent);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_METAL_BURST, player);
+        HP_BAR(opponent, captureDamage: &metalBurstDmg);
+    } THEN {
+        EXPECT_EQ(metalBurstDmg, 1);
+    }
+}
+
+SINGLE_BATTLE_TEST("Reflect Damage: Metal Burst works when surviving OHKO move with Disguise (Traits)")
+{
+    s16 metalBurstDmg;
+    GIVEN {
+        WITH_CONFIG(B_DISGUISE_HP_LOSS, GEN_8);
+        PLAYER(SPECIES_MIMIKYU_DISGUISED) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_DISGUISE); MaxHP(64); HP(64);};
+        OPPONENT(SPECIES_WOBBUFFET) {MaxHP(500); HP(500);};
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_FISSURE); MOVE(player, MOVE_METAL_BURST); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_FISSURE, opponent);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_METAL_BURST, player);
+        HP_BAR(opponent, captureDamage: &metalBurstDmg);
+    } THEN {
+        EXPECT_EQ(metalBurstDmg, 1);
+    }
+}
+#endif
+
+#if MAX_MON_ITEMS > 1
+SINGLE_BATTLE_TEST("Reflect Damage: Counter works when surviving OHKO move (Items)")
+{
+    s16 normalDmg;
+    s16 counterDmg;
+    GIVEN {
+        ASSUME(GetMoveCategory(MOVE_FISSURE) == DAMAGE_CATEGORY_PHYSICAL);
+        PLAYER(SPECIES_WOBBUFFET) {MaxHP(100); HP(100); Items(ITEM_PECHA_BERRY, ITEM_FOCUS_SASH);};
+        OPPONENT(SPECIES_WOBBUFFET) {MaxHP(500); HP(500);};
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_FISSURE); MOVE(player, MOVE_COUNTER); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_FISSURE, opponent);
+        HP_BAR(player, captureDamage: &normalDmg);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_COUNTER, player);
+        HP_BAR(opponent, captureDamage: &counterDmg);
+    } THEN {
+        EXPECT_MUL_EQ(normalDmg, Q_4_12(2.0), counterDmg);
+    }
+}
+
+SINGLE_BATTLE_TEST("Reflect Damage: Mirror Coat works when surviving OHKO move (Items)")
+{
+    s16 normalDmg;
+    s16 mirrorCoatDmg;
+    GIVEN {
+        ASSUME(GetMoveCategory(MOVE_SHEER_COLD) == DAMAGE_CATEGORY_SPECIAL);
+        PLAYER(SPECIES_WOBBUFFET) {MaxHP(100); HP(100); Items(ITEM_PECHA_BERRY, ITEM_FOCUS_SASH);};
+        OPPONENT(SPECIES_WOBBUFFET) {MaxHP(500); HP(500);};
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_SHEER_COLD); MOVE(player, MOVE_MIRROR_COAT); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SHEER_COLD, opponent);
+        HP_BAR(player, captureDamage: &normalDmg);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_MIRROR_COAT, player);
+        HP_BAR(opponent, captureDamage: &mirrorCoatDmg);
+    } THEN {
+        EXPECT_MUL_EQ(normalDmg, Q_4_12(2.0), mirrorCoatDmg);
+    }
+}
+
+SINGLE_BATTLE_TEST("Reflect Damage: Metal Burst works when surviving OHKO move (Items)")
+{
+    s16 normalDmg;
+    s16 metalBurstDmg;
+    GIVEN {
+        PLAYER(SPECIES_WOBBUFFET) {MaxHP(100); HP(100); Items(ITEM_PECHA_BERRY, ITEM_FOCUS_SASH);};
+        OPPONENT(SPECIES_WOBBUFFET) {MaxHP(500); HP(500);};
+    } WHEN {
+        TURN { MOVE(opponent, MOVE_FISSURE); MOVE(player, MOVE_METAL_BURST); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_FISSURE, opponent);
+        HP_BAR(player, captureDamage: &normalDmg);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_METAL_BURST, player);
+        HP_BAR(opponent, captureDamage: &metalBurstDmg);
+    } THEN {
+        EXPECT_MUL_EQ(normalDmg, Q_4_12(1.5), metalBurstDmg);
+    }
+}
+#endif

@@ -1,4 +1,5 @@
 #include "global.h"
+#include "battle.h"
 #include "battle_main.h"
 #include "battle_setup.h"
 #include "bg.h"
@@ -88,7 +89,7 @@ struct DexNavSearch
 {
     enum Species species;
     enum Move moves[MAX_MON_MOVES];
-    enum Item heldItem;
+    enum Item heldItem; // Wild pokemon start with one held item
     u8 abilityNum;
     u8 potential;
     u8 searchLevel;
@@ -1180,6 +1181,7 @@ static void DexNavUpdateSearchWindow(u8 proximity, u8 searchLevel)
 static void CreateDexNavWildMon(enum Species species, u8 potential, u8 level, u8 abilityNum, enum Item item, enum Move *moves)
 {
     struct Pokemon *mon = &gParties[B_TRAINER_OPPONENT_A][0];
+    u8 slot;
 
     CreateWildMon(species, level);  // shiny rate bonus handled in CreateBoxMon
     SetBoxMonPerfectIVs(&mon->box, min(3, potential)); // Will not exceed 3 Perfect IVs
@@ -1189,7 +1191,11 @@ static void CreateDexNavWildMon(enum Species species, u8 potential, u8 level, u8
 
     // Set Held Item
     if (item)
-        SetMonData(mon, MON_DATA_HELD_ITEM, &item);
+    {
+        slot = GetMonNextEmptySlot(mon, item);
+        if (slot != MAX_MON_ITEMS)
+                SetMonData(mon, MON_DATA_HELD_ITEM + slot, &item);
+    }
 
     //Set moves
     for (u32 i = 0; i < MAX_MON_MOVES; i++)

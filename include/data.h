@@ -69,7 +69,7 @@ struct TrainerMon
     u32 iv;
     enum Move moves[MAX_MON_MOVES];
     enum Species species;
-    enum Item heldItem;
+    enum Item heldItem[MAX_MON_ITEMS_INTERNAL];
     enum Ability ability;
     u8 lvl;
     enum PokeBall ball:8;

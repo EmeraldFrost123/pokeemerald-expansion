@@ -484,14 +484,10 @@ static bool32 DoesFishingMinigameAllowCancel(void)
 
 static bool32 Fishing_DoesFirstMonInPartyHaveSuctionCupsOrStickyHold(void)
 {
-    enum Ability ability;
-
     if (GetMonData(&gParties[B_TRAINER_PLAYER][0], MON_DATA_SANITY_IS_EGG))
         return FALSE;
 
-    ability = GetMonAbility(&gParties[B_TRAINER_PLAYER][0]);
-
-    return (ability == ABILITY_SUCTION_CUPS || ability == ABILITY_STICKY_HOLD);
+    return (MonHasTrait(&gParties[B_TRAINER_PLAYER][0], ABILITY_SUCTION_CUPS) || MonHasTrait(&gParties[B_TRAINER_PLAYER][0], ABILITY_STICKY_HOLD));
 }
 
 static bool32 Fishing_RollForBite(u32 rod, bool32 isStickyHold)

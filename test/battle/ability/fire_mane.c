@@ -33,3 +33,27 @@ SINGLE_BATTLE_TEST("Fire Mane increases Fire-type move damage", s16 damage[2])
         EXPECT_MUL_EQ(results[2].damage[1], Q_4_12(1.5), results[2].damage[0]); // Flamethrower should be affected
     }
 }
+
+#if MAX_MON_TRAITS > 1
+SINGLE_BATTLE_TEST("Fire Mane increases Fire-type move damage (Traits)", s16 damage[2])
+{
+    enum Move move;
+
+    PARAMETRIZE { move = MOVE_FLAMETHROWER; }
+
+    GIVEN {
+        ASSUME(GetMoveCategory(MOVE_FLAMETHROWER) == DAMAGE_CATEGORY_SPECIAL);
+        PLAYER(SPECIES_PYROAR_MEGA) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_FIRE_MANE); }
+        OPPONENT(SPECIES_PYROAR_MEGA) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_LIGHT_METAL); }
+    } WHEN {
+        TURN { MOVE(player, move); MOVE(opponent, move);}
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, move, player);
+        HP_BAR(opponent, captureDamage: &results[0].damage[0]);
+        ANIMATION(ANIM_TYPE_MOVE, move, opponent);
+        HP_BAR(player, captureDamage: &results[0].damage[1]);
+    } FINALLY {
+        EXPECT_MUL_EQ(results[0].damage[1], Q_4_12(1.5), results[0].damage[0]);
+    }
+}
+#endif

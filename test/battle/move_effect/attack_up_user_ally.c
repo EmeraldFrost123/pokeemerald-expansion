@@ -125,3 +125,41 @@ DOUBLE_BATTLE_TEST("Howl ignores user's Substitute and partner's Substitute is i
             EXPECT_EQ(playerRight->statStages[STAT_ATK], DEFAULT_STAT_STAGE);
     }
 }
+
+
+#if MAX_MON_TRAITS > 1
+DOUBLE_BATTLE_TEST("Howl does not work on partner if it has Soundproof but doesn't fail on user with Soundproof (Traits)")
+{
+    s16 damage[2];
+
+    GIVEN {
+        ASSUME(GetMoveTarget(MOVE_HOWL) == TARGET_USER_AND_ALLY);
+        ASSUME(GetMoveCategory(MOVE_SCRATCH) == DAMAGE_CATEGORY_PHYSICAL);
+        PLAYER(SPECIES_EXPLOUD) { Speed(15); Ability(ABILITY_SCRAPPY); Innates(ABILITY_SOUNDPROOF); }
+        PLAYER(SPECIES_VOLTORB) { Speed(10); Ability(ABILITY_AFTERMATH); Innates(ABILITY_SOUNDPROOF); }
+        OPPONENT(SPECIES_WOBBUFFET) { Speed(5); }
+        OPPONENT(SPECIES_WYNAUT) { Speed(1); }
+    } WHEN {
+        TURN { MOVE(playerRight, MOVE_SCRATCH, target: opponentLeft); }
+        TURN { MOVE(playerLeft, MOVE_HOWL); MOVE(playerRight, MOVE_SCRATCH, target: opponentLeft); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SCRATCH, playerRight);
+        HP_BAR(opponentLeft, captureDamage: &damage[0]);
+
+        NONE_OF {
+            ABILITY_POPUP(playerLeft, ABILITY_SOUNDPROOF);
+            MESSAGE("It doesn't affect Exploud…");
+        }
+        ABILITY_POPUP(playerRight, ABILITY_SOUNDPROOF);
+        MESSAGE("It doesn't affect Voltorb…");
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_HOWL, playerLeft);
+        ANIMATION(ANIM_TYPE_GENERAL, B_ANIM_STATS_CHANGE, playerLeft);
+        MESSAGE("Exploud's Attack rose!");
+        NOT ANIMATION(ANIM_TYPE_GENERAL, B_ANIM_STATS_CHANGE, playerRight);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SCRATCH, playerRight);
+        HP_BAR(opponentLeft, captureDamage: &damage[1]);
+    } THEN {
+        EXPECT_EQ(damage[0], damage[1]);
+    }
+}
+#endif

@@ -336,7 +336,7 @@ struct ApprenticeMon
 {
     enum Species species;
     enum Move moves[MAX_MON_MOVES];
-    enum Item item;
+    enum Item item[MAX_MON_ITEMS_INTERNAL];
 };
 
 // This is for past players Apprentices or Apprentices received via Record Mix.
@@ -360,7 +360,7 @@ struct Apprentice
 struct BattleTowerPokemon
 {
     enum Species species;
-    enum Item heldItem;
+    enum Item heldItem[MAX_MON_ITEMS_INTERNAL];
     enum Move moves[MAX_MON_MOVES];
     u8 level;
     u8 ppBonuses;
@@ -512,7 +512,7 @@ struct BattleFrontier
               u8 pikeHintedRoomType:4;
               u8 pikeHealingRoomsDisabled:1;
     /*0xE11*/ //u8 padding2;
-    /*0xE12*/ u16 pikeHeldItemsBackup[FRONTIER_PARTY_SIZE];
+    /*0xE12*/ u16 pikeHeldItemsBackup[FRONTIER_PARTY_SIZE][MAX_MON_ITEMS_INTERNAL];
     /*0xE18*/ u16 pyramidPrize;
     /*0xE1A*/ u16 pyramidWinStreaks[FRONTIER_LVL_MODE_COUNT];
     /*0xE1E*/ u16 pyramidRecordStreaks[FRONTIER_LVL_MODE_COUNT];
@@ -634,7 +634,7 @@ struct SecretBaseParty
     u32 personality[PARTY_SIZE];
     enum Move moves[PARTY_SIZE * MAX_MON_MOVES];
     enum Species species[PARTY_SIZE];
-    enum Item heldItems[PARTY_SIZE];
+    enum Item heldItem[PARTY_SIZE][MAX_MON_ITEMS_INTERNAL];
     u8 levels[PARTY_SIZE];
     u8 EVs[PARTY_SIZE];
 };

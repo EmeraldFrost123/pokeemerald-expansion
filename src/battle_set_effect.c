@@ -34,15 +34,13 @@ static void HandleSetEffectNone(struct BattleCalcValues *cv, struct SetEffect *s
 
 static void HandleSetEffectNonVolatile(struct BattleCalcValues *cv, struct SetEffect *se)
 {
-    if (IsSafeguardProtected(cv->battlerAtk, se->effectBattler, cv->abilities[cv->battlerAtk]) && !se->primary)
+    if (IsSafeguardProtected(cv->battlerAtk, se->effectBattler) && !se->primary)
     {
         gBattlescriptCurrInstr = se->script;
     }
     else if (CanSetNonVolatileStatus(
                 cv->battlerAtk,
                 se->effectBattler,
-                cv->abilities[cv->battlerAtk],
-                cv->abilities[se->effectBattler],
                 se->moveEffect,
                 CHECK_TRIGGER))
     {
@@ -70,7 +68,7 @@ static void HandleSetEffectConfusion(struct BattleCalcValues *cv, struct SetEffe
 
 static void HandleSetEffectFlinch(struct BattleCalcValues *cv, struct SetEffect *se)
 {
-    if (cv->abilities[se->effectBattler] == ABILITY_INNER_FOCUS)
+    if (BattlerHasTrait(se->effectBattler, ABILITY_INNER_FOCUS))
     {
         if (se->primary || se->certain)
         {
@@ -118,11 +116,12 @@ static void HandleSetEffectAbsorb(struct BattleCalcValues *cv, struct SetEffect 
         gEffectBattler = cv->battlerAtk;
         gBattlerAbility = gBattleScripting.battler = cv->battlerDef;
 
-        if (cv->abilities[cv->battlerDef] == ABILITY_LIQUID_OOZE
+        if (BattlerHasTrait(cv->battlerDef, ABILITY_LIQUID_OOZE)
          && (GetMoveEffect(cv->move)!= EFFECT_DREAM_EATER || GetConfig(B_DREAM_EATER_LIQUID_OOZE) >= GEN_5))
         {
             SetPassiveDamageAmount(cv->battlerAtk, healAmount);
             gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_ABSORB_OOZE;
+           // PushTraitStack(cv->battlerDef, ABILITY_LIQUID_OOZE);
             BattleScriptPush(se->script);
             gBattlescriptCurrInstr = BattleScript_EffectAbsorbLiquidOoze;
         }
@@ -214,7 +213,7 @@ static void HandleSetEffectWrap(struct BattleCalcValues *cv, struct SetEffect *s
     }
     else
     {
-        SetWrapTurns(se->effectBattler, GetBattlerHoldEffect(cv->battlerAtk));
+        SetWrapTurns(se->effectBattler);
         gBattleMons[se->effectBattler].volatiles.wrapped = TRUE;
         gBattleMons[se->effectBattler].volatiles.wrappedMove = cv->move;
         gBattleMons[se->effectBattler].volatiles.wrappedBy = cv->battlerAtk;
@@ -309,7 +308,7 @@ static void HandleSetEffectRemoveStatus(struct BattleCalcValues *cv, struct SetE
 {
     u32 argStatus = GetMoveEffectArg_Status(gCurrentMove); // TODO: use the arg field in move effect
     if ((gBattleMons[se->effectBattler].status1 & argStatus)
-     && (NumAffectedSpreadMoveTargets() > 1 || !IsMoveEffectBlockedByTarget(cv->abilities[se->effectBattler])))
+     && (NumAffectedSpreadMoveTargets() > 1 || !IsMoveEffectBlockedByTarget(se->effectBattler)))
     {
         gBattleScripting.battler = se->effectBattler;
         gBattleMons[se->effectBattler].status1 &= ~(argStatus);
@@ -449,17 +448,33 @@ static void HandleSetEffectThroatChop(struct BattleCalcValues *cv, struct SetEff
 
 static void HandleSetEffectIncinerate(struct BattleCalcValues *cv, struct SetEffect *se)
 {
-    if (cv->abilities[se->effectBattler] == ABILITY_STICKY_HOLD)
-        return;
+    u32 i, slot, targetableSlots[MAX_MON_ITEMS];
+    u32 index = 0;
 
-    if (gItemsInfo[gBattleMons[se->effectBattler].item].pocket == POCKET_BERRIES
-     || (B_INCINERATE_GEMS >= GEN_6 && GetItemHoldEffect(gBattleMons[se->effectBattler].item) == HOLD_EFFECT_GEMS))
+    targetableSlots[0] = MAX_MON_ITEMS; // Invalid value for first slot if no valid slots found
+
+    if (BattlerHasTrait(se->effectBattler, ABILITY_STICKY_HOLD))
+    return;
+
+    for (i = 0; i < MAX_MON_ITEMS; i++)
     {
-        gLastUsedItem = gBattleMons[se->effectBattler].item;
-        gBattleMons[se->effectBattler].item = ITEM_NONE;
+        if (((gItemsInfo[gBattleMons[se->effectBattler].items[i]].pocket == POCKET_BERRIES) //Gather all valid item slots
+            || (B_INCINERATE_GEMS >= GEN_6 && GetItemHoldEffect(gBattleMons[se->effectBattler].items[i]) == HOLD_EFFECT_GEMS)))
+    {
+            if (targetableSlots[0] != MAX_MON_ITEMS)
+                index++;
+            targetableSlots[index] = i;
+        }
+    }
+
+    if (targetableSlots[0] != MAX_MON_ITEMS)
+    {
+        slot = gLastItemSlot = GetSlot(targetableSlots, index);
+        gLastUsedItem = gBattleMons[se->effectBattler].items[slot];
+        gBattleMons[se->effectBattler].items[slot] = ITEM_NONE;
         CheckSetUnburden(se->effectBattler);
 
-        BtlController_EmitSetMonData(se->effectBattler, B_COMM_TO_CONTROLLER, REQUEST_HELDITEM_BATTLE, 0, sizeof(gBattleMons[se->effectBattler].item), &gBattleMons[se->effectBattler].item);
+        BtlController_EmitSetMonData(se->effectBattler, B_COMM_TO_CONTROLLER, REQUEST_HELDITEM_BATTLE + slot, 0, sizeof(gBattleMons[se->effectBattler].items[slot]), &gBattleMons[se->effectBattler].items[slot]);
         MarkBattlerForControllerExec(se->effectBattler);
         BattleScriptPush(se->script);
         gBattlescriptCurrInstr = BattleScript_MoveEffectIncinerate;
@@ -468,30 +483,62 @@ static void HandleSetEffectIncinerate(struct BattleCalcValues *cv, struct SetEff
 
 static void HandleSetEffectBugBite(struct BattleCalcValues *cv, struct SetEffect *se)
 {
-    if (GetBattlerHoldEffect(se->effectBattler) == HOLD_EFFECT_JABOCA_BERRY || gSpecialStatuses[se->effectBattler].berryReduced)
+    u32 slot, i, targetableSlots[MAX_MON_ITEMS];
+    u32 index = 0;
+
+    targetableSlots[0] = MAX_MON_ITEMS; // Invalid value for first slot if no valid slots found
+
+
+    if (BattlerHasHoldItemEffect(se->effectBattler, HOLD_EFFECT_JABOCA_BERRY, TRUE) || gSpecialStatuses[se->effectBattler].berryReduced)
     {
         // jaboca berry / resist berries trigger instead of being stolen
+        // Gets riority over other berries and trigger first regardless of slot (Multi)
         gBattlescriptCurrInstr = se->script;
     }
-    else if (GetItemPocket(gBattleMons[se->effectBattler].item) == POCKET_BERRIES
-        && cv->abilities[se->effectBattler] != ABILITY_STICKY_HOLD)
+    else
     {
-        // target loses their berry
-        gLastUsedItem = gBattleMons[se->effectBattler].item;
-        gBattleMons[se->effectBattler].item = ITEM_NONE;
-        CheckSetUnburden(se->effectBattler);
+        if (!BattlerHasTrait(se->effectBattler, ABILITY_STICKY_HOLD))
+        {
+            for (i = 0; i < MAX_MON_ITEMS; i++)
+            {
+                if (GetItemPocket(gBattleMons[se->effectBattler].items[i]) == POCKET_BERRIES) //Gather all berry item slots
+                {
+                    if (targetableSlots[0] != MAX_MON_ITEMS)
+                        index++;
+                    targetableSlots[index] = i;
+                }
+            }
+        }
 
-        BtlController_EmitSetMonData(se->effectBattler, B_COMM_TO_CONTROLLER, REQUEST_HELDITEM_BATTLE, 0, sizeof(gBattleMons[se->effectBattler].item), &gBattleMons[se->effectBattler].item);
-        MarkBattlerForControllerExec(se->effectBattler);
-        BattleScriptPush(se->script);
-        gBattlescriptCurrInstr = BattleScript_MoveEffectBugBite;
+        if (targetableSlots[0] != MAX_MON_ITEMS)
+        {
+            slot = gLastItemSlot = GetSlot(targetableSlots, index);
+            // target loses their berry
+            gLastUsedItem = gBattleMons[se->effectBattler].items[slot];
+            gBattleMons[se->effectBattler].items[slot] = ITEM_NONE;
+            CheckSetUnburden(se->effectBattler);
+
+            BtlController_EmitSetMonData(se->effectBattler, B_COMM_TO_CONTROLLER, REQUEST_HELDITEM_BATTLE + slot, 0, sizeof(gBattleMons[se->effectBattler].items[slot]), &gBattleMons[se->effectBattler].items[slot]);
+            MarkBattlerForControllerExec(se->effectBattler);
+            BattleScriptPush(se->script);
+            gBattlescriptCurrInstr = BattleScript_MoveEffectBugBite;
+        }
     }
 }
 
 static void HandleSetEffectRecoilHp25(struct BattleCalcValues *cv, struct SetEffect *se)
 {
-    s32 recoil = (gBattleMons[se->effectBattler].maxHP) / 4;
-    if (B_UPDATED_MOVE_DATA >= GEN_5 && (gBattleMons[se->effectBattler].maxHP % 4) >= 2) // Account for standard rounding (Gen5+)
+    s32 recoil;
+    if (GetConfig(B_STRUGGLE_RECOIL) < GEN_4)
+    {
+        u32 recoilPercentage = GetConfig(B_STRUGGLE_RECOIL) == GEN_1 ? 50 : 25;
+        recoil = gBattleStruct->moveDamage[gBattlerTarget] * recoilPercentage / 100;
+    }
+    else
+    {
+        recoil = (gBattleMons[se->effectBattler].maxHP) / 4;
+    }
+    if (GetConfig(B_STRUGGLE_RECOIL) >= GEN_5 && (gBattleMons[se->effectBattler].maxHP % 4) >= 2) // Account for standard rounding (Gen5+)
         recoil++;
     if (recoil == 0)
         recoil = 1;
@@ -641,6 +688,7 @@ static void HandleSetEffectPsychicNoise(struct BattleCalcValues *cv, struct SetE
     if (battler)
     {
         gBattlerAbility = battler - 1;
+        PushTraitStack(gBattlerAbility, ABILITY_AROMA_VEIL);
         BattleScriptPush(se->script);
         gBattlescriptCurrInstr = BattleScript_AromaVeilProtectsRet;
     }
@@ -794,16 +842,56 @@ static void HandleSetEffectEerieSpell(struct BattleCalcValues *cv, struct SetEff
 
 static void HandleSetEffectFling(struct BattleCalcValues *cv, struct SetEffect *se)
 {
-    if (CanFling(cv->battlerAtk, cv->abilities[cv->battlerAtk]) || gBattleStruct->flungItem == FLUNG_ITEM_REMOVED)
+    if (CanFling(cv->battlerAtk) || gBattleStruct->flungItem == FLUNG_ITEM_REMOVED)
     {
         enum Item item = ITEM_NONE;
 
         switch (gBattleStruct->flungItem)
         {
         case FLUNG_ITEM_NONE:
-            gBattleStruct->flungItem = FLUNG_ITEM_REMOVE;
-            item = gLastUsedItem = gBattleStruct->flingItem = gBattleMons[cv->battlerAtk].item;
-            break;
+                u32 i;
+                u32 targetableSlots[MAX_MON_ITEMS];
+                u32 index = 0;
+                u32 slot = MAX_MON_ITEMS;
+
+                targetableSlots[0] = MAX_MON_ITEMS; // Invalid value for first slot if no valid slots found
+                
+                // Fling should prioritize non-berry items. Makes a list of non berry items first and if none are found, makes a list of berries (Multi)
+                for (i = 0; i < MAX_MON_ITEMS; i++)
+                {
+                    if (gBattleMons[cv->battlerAtk].items[i] != ITEM_NONE && GetItemPocket(gBattleMons[cv->battlerAtk].items[i]) != POCKET_BERRIES && CanBattlerGetOrLoseItem(cv->battlerAtk, se->effectBattler, gBattleMons[cv->battlerAtk].items[i]))
+                    {
+                        if (targetableSlots[0] != MAX_MON_ITEMS)
+                            index++;
+                        targetableSlots[index] = i;
+                    }
+                }
+                // Rerun selection if no non-berry items found to make a berry list.
+                if (targetableSlots[0] == MAX_MON_ITEMS)
+                {
+                    for (i = 0; i < MAX_MON_ITEMS; i++)
+                    {
+                        if (gBattleMons[cv->battlerAtk].items[i] != ITEM_NONE && CanBattlerGetOrLoseItem(cv->battlerAtk, cv->battlerAtk, gBattleMons[cv->battlerAtk].items[i]))
+                        {
+                            if (targetableSlots[0] != MAX_MON_ITEMS)
+                                index++;
+                            targetableSlots[index] = i;
+                        }
+                    }
+                }
+
+                if (targetableSlots[0] != MAX_MON_ITEMS)
+                {
+                    //slot = gLastItemSlot = targetableSlots[0]; // Proper order selection
+                    slot = gLastItemSlot = GetSlot(targetableSlots, index); // B_MULTI_ITEM_ORDER order
+                    gLastUsedItem = GetSlotHoldItem(cv->battlerAtk, slot, TRUE);
+                }
+                else
+                    gLastUsedItem = ITEM_NONE;
+
+                gBattleStruct->flungItem = FLUNG_ITEM_REMOVE;
+                item = gBattleStruct->flingItem = gLastUsedItem;
+                break;
         case FLUNG_ITEM_REMOVE:
         case FLUNG_ITEM_REMOVED:
             gBattleStruct->flungItem = FLUNG_ITEM_REMOVED;
@@ -813,7 +901,7 @@ static void HandleSetEffectFling(struct BattleCalcValues *cv, struct SetEffect *
 
         enum HoldEffect holdEffect = GetItemHoldEffect(item);
 
-        if (IsMoveEffectBlockedByTarget(cv->abilities[se->effectBattler]))
+        if (IsMoveEffectBlockedByTarget(se->effectBattler))
         {
             BattleScriptPush(se->script);
             gBattlescriptCurrInstr = BattleScript_FlingBlockedByShieldDust;
@@ -861,7 +949,7 @@ static void HandleSetEffectFling(struct BattleCalcValues *cv, struct SetEffect *
             break;
         case HOLD_EFFECT_MENTAL_HERB:
         case HOLD_EFFECT_WHITE_HERB:
-            ItemBattleEffects(se->effectBattler, 0, holdEffect, IsOnFlingActivation);
+            ItemBattleEffects(se->effectBattler, 0, IsOnFlingActivation);
             break;
         default:
             break;
@@ -925,7 +1013,7 @@ static void HandleSetEffectWeather(struct BattleCalcValues *cv, struct SetEffect
         msg = B_MSG_STARTED_SANDSTORM;
         break;
     case MOVE_EFFECT_HAIL:
-        if (B_PREFERRED_ICE_WEATHER == B_ICE_WEATHER_SNOW)
+        if (GetConfig(B_PREFERRED_ICE_WEATHER) == B_ICE_WEATHER_SNOW)
         {
             weather = BATTLE_WEATHER_SNOW;
             msg = B_MSG_STARTED_SNOW;
@@ -939,7 +1027,7 @@ static void HandleSetEffectWeather(struct BattleCalcValues *cv, struct SetEffect
     default:
         break;
     }
-    if (TryChangeBattleWeather(cv->battlerAtk, weather, ABILITY_NONE) == WEATHER_FAILURE_SUCCESS)
+    if (TryChangeBattleWeather(cv->battlerAtk, weather, FALSE) == WEATHER_FAILURE_SUCCESS)
     {
         gBattleCommunication[MULTISTRING_CHOOSER] = msg;
         BattleScriptPush(se->script);
@@ -971,7 +1059,7 @@ static void HandleSetEffectTerrain(struct BattleCalcValues *cv, struct SetEffect
     default:
         break;
     }
-    if (TryChangeBattleTerrain(cv->battlerAtk, terrain))
+    if (TryChangeBattleTerrain(cv->battlerAtk, terrain, FALSE))
     {
         BattleScriptPush(se->script);
         gBattlescriptCurrInstr = BattleScript_MoveEffectSetTerrain;
@@ -1046,10 +1134,13 @@ static void HandleSetEffectAuroraVeil(struct BattleCalcValues *cv, struct SetEff
     if (!(gSideStatuses[side] & SIDE_STATUS_AURORA_VEIL))
     {
         gSideStatuses[side] |= SIDE_STATUS_AURORA_VEIL;
-        if (GetBattlerHoldEffect(se->effectBattler) == HOLD_EFFECT_LIGHT_CLAY)
-            gSideTimers[side].auroraVeilTimer = 8;
-        else
-            gSideTimers[side].auroraVeilTimer = 5;
+        gSideTimers[side].auroraVeilTimer = 5;
+        for (u32 i = 0; i < MAX_MON_ITEMS; i++)
+        {
+            if (GetSlotHoldItemEffect(se->effectBattler, i, TRUE) == HOLD_EFFECT_LIGHT_CLAY
+                && (gSideTimers[GetBattlerSide(se->effectBattler)].auroraVeilTimer == 5 || GetConfig(B_ALLOW_HELD_DUPES)))
+                gSideTimers[GetBattlerSide(se->effectBattler)].auroraVeilTimer += 3;
+        }
         gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_SET_AURORA_VEIL;
         BattleScriptPush(se->script);
         gBattlescriptCurrInstr = BattleScript_MoveEffectScreens;
@@ -1124,7 +1215,7 @@ static void HandleSetEffectGravity(struct BattleCalcValues *cv, struct SetEffect
 static void HandleSetEffectYawnFoe(struct BattleCalcValues *cv, struct SetEffect *se)
 {
     if (gBattleMons[se->effectBattler].volatiles.yawn == 0
-     && CanBeSlept(cv->battlerAtk, se->effectBattler, cv->abilities[se->effectBattler], BLOCKED_BY_SLEEP_CLAUSE)
+     && CanBeSlept(cv->battlerAtk, se->effectBattler, BLOCKED_BY_SLEEP_CLAUSE)
      && RandomPercentage(RNG_G_MAX_SNOOZE, 50))
     {
         gBattleMons[se->effectBattler].volatiles.yawn = 2;
@@ -1181,7 +1272,7 @@ static void HandleSetEffectFireSpinSide(struct BattleCalcValues *cv, struct SetE
         if (!gBattleMons[battler].volatiles.wrapped)
         {
             gBattleMons[battler].volatiles.wrapped = TRUE;
-            SetWrapTurns(battler, GetBattlerHoldEffect(cv->battlerAtk));
+            SetWrapTurns(battler);
             // The Wrap effect does not expire when the user switches, so here's some cheese.
             gBattleMons[battler].volatiles.wrappedBy = se->effectBattler;
             gBattleMons[battler].volatiles.wrappedMove = MOVE_FIRE_SPIN;
@@ -1199,7 +1290,7 @@ static void HandleSetEffectSandblastSide(struct BattleCalcValues *cv, struct Set
         if (!gBattleMons[battler].volatiles.wrapped)
         {
             gBattleMons[battler].volatiles.wrapped = TRUE;
-            SetWrapTurns(battler, GetBattlerHoldEffect(cv->battlerAtk));
+            SetWrapTurns(battler);
             // The Wrap effect does not expire when the user switches, so here's some cheese.
             gBattleMons[battler].volatiles.wrappedBy = se->effectBattler;
             gBattleMons[battler].volatiles.wrappedMove = MOVE_SAND_TOMB;
@@ -1227,6 +1318,7 @@ static void HandleSetEffectBreakScreen(struct BattleCalcValues *cv, struct SetEf
 
         if (!failed)
         {
+            gBattleCommunication[MULTISTRING_CHOOSER] = 0;
             if (gSideTimers[side].reflectTimer)
                 gBattleCommunication[MULTISTRING_CHOOSER] |= 1 << 0;
             if (gSideTimers[side].lightscreenTimer)
@@ -1234,6 +1326,9 @@ static void HandleSetEffectBreakScreen(struct BattleCalcValues *cv, struct SetEf
             if (gSideTimers[side].auroraVeilTimer)
                 gBattleCommunication[MULTISTRING_CHOOSER] |= 1 << 2;
 
+            gSideTimers[side].reflectTimer = 0;
+            gSideTimers[side].lightscreenTimer = 0;
+            gSideTimers[side].auroraVeilTimer = 0;
             gSideStatuses[side] &= ~SIDE_STATUS_SCREEN_ANY;
             gBattleScripting.animTurn = 1;
             gBattleScripting.animTargetsHit = 1;
@@ -1296,7 +1391,6 @@ static void HandleSetEffectBeatUpMessage(struct BattleCalcValues *cv, struct Set
 
 static void HandleSetEffectItemMessage(struct BattleCalcValues *cv, struct SetEffect *se)
 {
-    gLastUsedItem = gBattleMons[se->effectBattler].item;
     BattleScriptPush(se->script);
 
     if (se->effectBattler == cv->battlerAtk)
@@ -1423,10 +1517,11 @@ void SetMoveEffect(struct BattleCalcValues *cv, struct SetEffect *se)
     gBattleScripting.battler = cv->battlerAtk;
     gEffectBattler = se->effectBattler;
 
-    if (!se->primary && !affectsUser && IsMoveEffectBlockedByTarget(cv->abilities[se->effectBattler]))
+    if (!se->primary && !affectsUser && IsMoveEffectBlockedByTarget(se->effectBattler))
         se->moveEffect = MOVE_EFFECT_NONE;
     else if (!se->primary
-          && IsSheerForceAffected(cv->move, cv->abilities[cv->battlerAtk])
+          && !se->bypassSheerForce
+          && IsSheerForceAffected(cv->move, cv->battlerAtk)
           && !(se->moveEffect == MOVE_EFFECT_ORDER_UP && gBattleStruct->battlerState[cv->battlerAtk].commanderSpecies != SPECIES_NONE))
         se->moveEffect = MOVE_EFFECT_NONE;
     else if (!IsBattlerAlive(se->effectBattler) && !IgnoreTargetingForMoveEffect(se->moveEffect))
@@ -1446,18 +1541,13 @@ void SetMoveEffectHelper(enum BattlerId battlerAtk, enum BattlerId effectBattler
     cv.battlerDef = gBattlerTarget;
     cv.move = gCurrentMove; // Should be set to None eventually. When Cmd_seteffectprimary is gone
 
-    for (enum BattlerId battler = B_BATTLER_0; battler < gBattlersCount; battler++)
-    {
-        cv.abilities[battler] = GetBattlerAbility(battler);
-        cv.holdEffects[battler] = GetBattlerHoldEffect(battler);
-    }
-
     struct SetEffect se = {0};
     se.moveEffect = moveEffect;
     se.script = battleScript;
     se.effectBattler = effectBattler;
-    se.primary = effectFlags & EFFECT_PRIMARY;
-    se.certain = effectFlags & EFFECT_CERTAIN;
+    se.primary = (effectFlags & EFFECT_PRIMARY) != 0;
+    se.certain = (effectFlags & EFFECT_CERTAIN) != 0;
+    se.bypassSheerForce = (effectFlags & EFFECT_BYPASS_SHEER_FORCE) != 0;
 
     SetMoveEffect(&cv, &se);
 }
@@ -1539,4 +1629,3 @@ static bool32 IsFinalStrikeEffect(enum MoveEffect moveEffect)
         return FALSE;
     }
 }
-

@@ -158,6 +158,7 @@ static u32 PickLowest(const struct Trainer *trainer, u8 *poolIndexArray, u32 par
 
 static u32 PickMonFromPool(const struct Trainer *trainer, u8 *poolIndexArray, u32 partyIndex, u32 monsCount, u32 battleTypeFlags, struct PoolRules *rules, struct PickFunctions pickFunctions)
 {
+    u32 j,k;
     u32 monIndex = POOL_SLOT_DISABLED;
     //  Pick Lead
     if (monIndex == POOL_SLOT_DISABLED)
@@ -174,7 +175,7 @@ static u32 PickMonFromPool(const struct Trainer *trainer, u8 *poolIndexArray, u3
 
     u32 chosenTags = trainer->party[monIndex].tags;
     enum Species chosenSpecies = trainer->party[monIndex].species;
-    enum Item chosenItem = trainer->party[monIndex].heldItem;
+    enum Item chosenItem;
     enum NationalDexOrder chosenNatDex = gSpeciesInfo[chosenSpecies].natDexNum;
     //  If tag was required, change pool rule to account for the required tag already being picked
     u32 tagsToEliminate = 0;
@@ -202,7 +203,7 @@ static u32 PickMonFromPool(const struct Trainer *trainer, u8 *poolIndexArray, u3
         {
             u32 currentTags = trainer->party[poolIndexArray[currIndex]].tags;
             enum Species currentSpecies = trainer->party[poolIndexArray[currIndex]].species;
-            enum Item currentItem = trainer->party[poolIndexArray[currIndex]].heldItem;
+            enum Item currentItem;
             enum NationalDexOrder currentNatDex = gSpeciesInfo[currentSpecies].natDexNum;
             if (currentTags & tagsToEliminate)
             {
@@ -212,31 +213,41 @@ static u32 PickMonFromPool(const struct Trainer *trainer, u8 *poolIndexArray, u3
                 poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
             if (!rules->excludeForms && chosenNatDex == currentNatDex)
                 poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
-            if (rules->itemClause && currentItem != ITEM_NONE)
+            
+            for (j = 0; j < MAX_MON_ITEMS; j++)
             {
-                if (rules->itemClauseExclusions)
+                for (k = 0; k < MAX_MON_ITEMS; k++)
                 {
-                    bool32 isExcluded = FALSE;
-                    for (u32 i = 0; i < ARRAY_COUNT(poolItemClauseExclusions); i++)
+                    chosenItem = trainer->party[monIndex].heldItem[j];
+                    currentItem = trainer->party[poolIndexArray[currIndex]].heldItem[k];
+
+                    if (rules->itemClause && currentItem != ITEM_NONE)
                     {
-                        if (chosenItem == poolItemClauseExclusions[i])
+                        if (rules->itemClauseExclusions)
                         {
-                            isExcluded = TRUE;
-                            break;
+                            bool32 isExcluded = FALSE;
+                            for (u32 i = 0; i < ARRAY_COUNT(poolItemClauseExclusions); i++)
+                            {
+                                if (chosenItem == poolItemClauseExclusions[i])
+                                {
+                                    isExcluded = TRUE;
+                                    break;
+                                }
+                            }
+                            if (!isExcluded)
+                                poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
+                        }
+                        else if (chosenItem == currentItem)
+                        {
+                            poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
                         }
                     }
-                    if (!isExcluded)
+                    if (rules->megaStoneClause && gItemsInfo[currentItem].sortType == ITEM_TYPE_MEGA_STONE && gItemsInfo[chosenItem].sortType == ITEM_TYPE_MEGA_STONE)
+                        poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
+                    if (rules->zCrystalClause && gItemsInfo[currentItem].sortType == ITEM_TYPE_Z_CRYSTAL && gItemsInfo[chosenItem].sortType == ITEM_TYPE_Z_CRYSTAL)
                         poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
                 }
-                else if (chosenItem == currentItem)
-                {
-                    poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
-                }
             }
-            if (rules->megaStoneClause && gItemsInfo[currentItem].sortType == ITEM_TYPE_MEGA_STONE && gItemsInfo[chosenItem].sortType == ITEM_TYPE_MEGA_STONE)
-                poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
-            if (rules->zCrystalClause && gItemsInfo[currentItem].sortType == ITEM_TYPE_Z_CRYSTAL && gItemsInfo[chosenItem].sortType == ITEM_TYPE_Z_CRYSTAL)
-                poolIndexArray[currIndex] = POOL_SLOT_DISABLED;
         }
     }
     return monIndex;

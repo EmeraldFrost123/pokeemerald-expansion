@@ -5,6 +5,7 @@
 #include "fieldmap.h"
 #include "save.h"
 #include "battle.h"
+#include "battle_ai_main.h"
 #include "random.h"
 #include "task.h"
 #include "battle_tower.h"
@@ -799,33 +800,34 @@ static void HealMon(struct Pokemon *mon)
 
 static bool8 DoesAbilityPreventStatus(struct Pokemon *mon, u32 status)
 {
-    enum Ability ability = GetMonAbility(mon);
     bool8 ret = FALSE;
+    enum Ability battlerTraits[MAX_MON_TRAITS];
+    STORE_BATTLER_TRAITS(gBattlerTarget);
 
-    if (ability == ABILITY_COMATOSE)
+    if (SearchTraits(battlerTraits, ABILITY_COMATOSE))
         return TRUE;
 
     switch (status)
     {
     case STATUS1_FREEZE:
     case STATUS1_FROSTBITE:
-        if (ability == ABILITY_MAGMA_ARMOR)
+        if (SearchTraits(battlerTraits, ABILITY_MAGMA_ARMOR))
             ret = TRUE;
         break;
     case STATUS1_BURN:
-        if (ability == ABILITY_WATER_VEIL || ability == ABILITY_WATER_BUBBLE)
+        if (SearchTraits(battlerTraits, ABILITY_WATER_VEIL) || SearchTraits(battlerTraits, ABILITY_WATER_BUBBLE))
             ret = TRUE;
         break;
     case STATUS1_PARALYSIS:
-        if (ability == ABILITY_LIMBER)
+        if (SearchTraits(battlerTraits, ABILITY_LIMBER))
             ret = TRUE;
         break;
     case STATUS1_SLEEP:
-        if (ability == ABILITY_INSOMNIA || ability == ABILITY_VITAL_SPIRIT)
+        if (SearchTraits(battlerTraits, ABILITY_INSOMNIA) || SearchTraits(battlerTraits, ABILITY_VITAL_SPIRIT))
             ret = TRUE;
         break;
     case STATUS1_TOXIC_POISON:
-        if (ability == ABILITY_IMMUNITY || ability == ABILITY_PASTEL_VEIL)
+        if (SearchTraits(battlerTraits, ABILITY_IMMUNITY) || SearchTraits(battlerTraits, ABILITY_PASTEL_VEIL))
             ret = TRUE;
         break;
     }
@@ -1573,21 +1575,27 @@ static void SaveMonHeldItems(void)
 {
     for (u32 i = 0; i < FRONTIER_PARTY_SIZE; i++)
     {
-        enum Item heldItem = GetMonData(GetSavedPlayerPartyMon(gSaveBlock2Ptr->frontier.selectedPartyMons[i] - 1),
-                                  MON_DATA_HELD_ITEM);
-        gSaveBlock2Ptr->frontier.pikeHeldItemsBackup[i] = heldItem;
+        for(u32 j = 0; j < MAX_MON_ITEMS; j++)
+        {
+            int heldItem = GetMonData(GetSavedPlayerPartyMon(gSaveBlock2Ptr->frontier.selectedPartyMons[i] - 1),
+                                      MON_DATA_HELD_ITEM + j);
+            gSaveBlock2Ptr->frontier.pikeHeldItemsBackup[i][j] = heldItem;
+        }
     }
 }
 
 static void RestoreMonHeldItems(void)
 {
-    u8 i;
+    u8 i, j;
 
     for (i = 0; i < FRONTIER_PARTY_SIZE; i++)
     {
-        SetMonData(&gParties[B_TRAINER_PLAYER][gSaveBlock2Ptr->frontier.selectedPartyMons[i] - 1],
-                   MON_DATA_HELD_ITEM,
-                   &gSaveBlock2Ptr->frontier.pikeHeldItemsBackup[i]);
+        for (j = 0; j < MAX_MON_ITEMS; j++)
+        {
+            SetMonData(&gParties[B_TRAINER_PLAYER][gSaveBlock2Ptr->frontier.selectedPartyMons[i] - 1],
+                       MON_DATA_HELD_ITEM + j,
+                       &gSaveBlock2Ptr->frontier.pikeHeldItemsBackup[i][j]);
+        }
     }
 }
 
@@ -1609,8 +1617,8 @@ static bool8 CanEncounterWildMon(u8 enemyMonLevel)
 {
     if (!GetMonData(&gParties[B_TRAINER_PLAYER][0], MON_DATA_SANITY_IS_EGG))
     {
-        enum Ability monAbility = GetMonAbility(&gParties[B_TRAINER_PLAYER][0]);
-        if (monAbility == ABILITY_KEEN_EYE || monAbility == ABILITY_INTIMIDATE)
+        if (MonHasTrait(&gParties[B_TRAINER_PLAYER][0], ABILITY_KEEN_EYE)
+         || MonHasTrait(&gParties[B_TRAINER_PLAYER][0], ABILITY_INTIMIDATE))
         {
             u8 playerMonLevel = GetMonData(&gParties[B_TRAINER_PLAYER][0], MON_DATA_LEVEL);
             if (playerMonLevel > 5 && enemyMonLevel <= playerMonLevel - 5 && Random() % 2 == 0)

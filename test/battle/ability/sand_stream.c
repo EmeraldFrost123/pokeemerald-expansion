@@ -82,3 +82,34 @@ SINGLE_BATTLE_TEST("Sand Stream sets up permanent sandstorm (Gen3-5)")
         NOT MESSAGE("The sandstorm subsided.");
     }
 }
+
+#if MAX_MON_ITEMS > 1
+SINGLE_BATTLE_TEST("Sand Stream sets up sandstorm for 8 turns with Smooth Rock (Gen6+) (Items)")
+{
+    GIVEN {
+        WITH_CONFIG(B_ABILITY_WEATHER, GEN_6);
+        ASSUME(gItemsInfo[ITEM_SMOOTH_ROCK].holdEffect == HOLD_EFFECT_SMOOTH_ROCK);
+        PLAYER(SPECIES_HIPPOWDON) { Ability(ABILITY_SAND_STREAM); Items(ITEM_PECHA_BERRY, ITEM_SMOOTH_ROCK); }
+        OPPONENT(SPECIES_SANDSLASH);
+    } WHEN {
+        TURN {}
+        TURN {}
+        TURN {}
+        TURN {}
+        TURN {}
+        TURN {}
+        TURN {}
+        TURN {}
+    } SCENE {
+        ABILITY_POPUP(player, ABILITY_SAND_STREAM);
+        MESSAGE("The sandstorm is raging.");
+        MESSAGE("The sandstorm is raging.");
+        MESSAGE("The sandstorm is raging.");
+        MESSAGE("The sandstorm is raging.");
+        MESSAGE("The sandstorm is raging.");
+        MESSAGE("The sandstorm is raging.");
+        MESSAGE("The sandstorm is raging.");
+        MESSAGE("The sandstorm subsided.");
+    }
+}
+#endif

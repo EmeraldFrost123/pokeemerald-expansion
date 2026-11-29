@@ -46,7 +46,29 @@ SINGLE_BATTLE_TEST("Cute Charm cannot infatuate same gender")
     }
 }
 
-TO_DO_BATTLE_TEST("Cute Charm cannot infatuate if either Pokémon are Gender-unknown")
+SINGLE_BATTLE_TEST("Cute Charm cannot infatuate if either Pokémon is genderless")
+{
+    enum Species playerSpecies, opponentSpecies;
+
+    PARAMETRIZE { playerSpecies = SPECIES_STARMIE; opponentSpecies = SPECIES_NIDOQUEEN; }
+    PARAMETRIZE { playerSpecies = SPECIES_NIDOKING; opponentSpecies = SPECIES_STARMIE; }
+
+    GIVEN {
+        ASSUME(MoveMakesContact(MOVE_SCRATCH));
+        ASSUME(gSpeciesInfo[SPECIES_NIDOKING].genderRatio == MON_MALE);
+        ASSUME(gSpeciesInfo[SPECIES_NIDOQUEEN].genderRatio == MON_FEMALE);
+        ASSUME(gSpeciesInfo[SPECIES_STARMIE].genderRatio == MON_GENDERLESS);
+        PLAYER(playerSpecies);
+        OPPONENT(opponentSpecies) { Ability(ABILITY_CUTE_CHARM); }
+    } WHEN {
+        TURN { MOVE(player, MOVE_SCRATCH, WITH_RNG(RNG_CUTE_CHARM, 1)); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SCRATCH, player);
+        NOT ABILITY_POPUP(opponent, ABILITY_CUTE_CHARM);
+    } THEN {
+        EXPECT(!(player->volatiles.infatuation));
+    }
+}
 
 SINGLE_BATTLE_TEST("Cute Charm triggers 1/3 times (Gen3) or 30% (Gen 4+) of the time")
 {
@@ -69,3 +91,94 @@ SINGLE_BATTLE_TEST("Cute Charm triggers 1/3 times (Gen3) or 30% (Gen 4+) of the 
         MESSAGE("Wobbuffet is in love with the opposing Clefairy!");
     }
 }
+
+#if MAX_MON_TRAITS > 1
+SINGLE_BATTLE_TEST("Cute Charm inflicts infatuation on contact (Traits)")
+{
+    enum Move move;
+    PARAMETRIZE { move = MOVE_SCRATCH; }
+    PARAMETRIZE { move = MOVE_SWIFT; }
+    GIVEN {
+        ASSUME(MoveMakesContact(MOVE_SCRATCH));
+        ASSUME(!MoveMakesContact(MOVE_SWIFT));
+        PLAYER(SPECIES_WOBBUFFET) { Gender(MON_MALE); }
+        OPPONENT(SPECIES_CLEFAIRY) { Gender(MON_FEMALE); Ability(ABILITY_FRIEND_GUARD); Innates(ABILITY_CUTE_CHARM); }
+    } WHEN {
+        TURN { MOVE(player, move); }
+        TURN { MOVE(player, move); }
+    } SCENE {
+        if (MoveMakesContact(move)) {
+            ABILITY_POPUP(opponent, ABILITY_CUTE_CHARM);
+            ANIMATION(ANIM_TYPE_STATUS, B_ANIM_STATUS_INFATUATION, player);
+            MESSAGE("Wobbuffet fell in love!");
+            MESSAGE("Wobbuffet is in love with the opposing Clefairy!");
+        } else {
+            NONE_OF {
+                ABILITY_POPUP(opponent, ABILITY_CUTE_CHARM);
+                ANIMATION(ANIM_TYPE_STATUS, B_ANIM_STATUS_INFATUATION, player);
+                MESSAGE("Wobbuffet fell in love!");
+                MESSAGE("Wobbuffet is in love with the opposing Clefairy!");
+            }
+        }
+    }
+}
+
+SINGLE_BATTLE_TEST("Cute Charm cannot infatuate same gender (Traits)")
+{
+    GIVEN {
+        PLAYER(SPECIES_WOBBUFFET) { Gender(MON_MALE); }
+        OPPONENT(SPECIES_CLEFAIRY) { Gender(MON_MALE); Ability(ABILITY_FRIEND_GUARD); Innates(ABILITY_CUTE_CHARM); }
+    } WHEN {
+        TURN { MOVE(player, MOVE_SCRATCH); }
+        TURN { MOVE(player, MOVE_SCRATCH); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SCRATCH, player);
+        NOT ABILITY_POPUP(opponent, ABILITY_CUTE_CHARM);
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SCRATCH, player);
+    }
+}
+
+SINGLE_BATTLE_TEST("Cute Charm cannot infatuate if either Pokémon is genderless (Traits)")
+{
+    enum Species playerSpecies, opponentSpecies;
+
+    PARAMETRIZE { playerSpecies = SPECIES_STARMIE; opponentSpecies = SPECIES_NIDOQUEEN; }
+    PARAMETRIZE { playerSpecies = SPECIES_NIDOKING; opponentSpecies = SPECIES_STARMIE; }
+
+    GIVEN {
+        ASSUME(MoveMakesContact(MOVE_SCRATCH));
+        ASSUME(gSpeciesInfo[SPECIES_NIDOKING].genderRatio == MON_MALE);
+        ASSUME(gSpeciesInfo[SPECIES_NIDOQUEEN].genderRatio == MON_FEMALE);
+        ASSUME(gSpeciesInfo[SPECIES_STARMIE].genderRatio == MON_GENDERLESS);
+        PLAYER(playerSpecies);
+        OPPONENT(opponentSpecies) { Ability(ABILITY_LIGHT_METAL); Innates(ABILITY_CUTE_CHARM); }
+    } WHEN {
+        TURN { MOVE(player, MOVE_SCRATCH, WITH_RNG(RNG_CUTE_CHARM, 1)); }
+    } SCENE {
+        ANIMATION(ANIM_TYPE_MOVE, MOVE_SCRATCH, player);
+        NOT ABILITY_POPUP(opponent, ABILITY_CUTE_CHARM);
+    } THEN {
+        EXPECT(!(player->volatiles.infatuation));
+    }
+}
+TO_DO_BATTLE_TEST("Cute Charm triggers 1/3 of the time (Gen 3) (Traits)")
+
+SINGLE_BATTLE_TEST("Cute Charm triggers 30% of the time (Gen 4+) (Traits)")
+{
+    PASSES_RANDOMLY(3, 10, RNG_CUTE_CHARM);
+    GIVEN {
+        ASSUME(B_ABILITY_TRIGGER_CHANCE >= GEN_4);
+        ASSUME(MoveMakesContact(MOVE_SCRATCH));
+        PLAYER(SPECIES_WOBBUFFET) { Gender(MON_MALE); }
+        OPPONENT(SPECIES_CLEFAIRY) { Gender(MON_FEMALE); Ability(ABILITY_FRIEND_GUARD); Innates(ABILITY_CUTE_CHARM); }
+    } WHEN {
+        TURN { MOVE(player, MOVE_SCRATCH); }
+        TURN { MOVE(player, MOVE_SCRATCH); }
+    } SCENE {
+        ABILITY_POPUP(opponent, ABILITY_CUTE_CHARM);
+        ANIMATION(ANIM_TYPE_STATUS, B_ANIM_STATUS_INFATUATION, player);
+        MESSAGE("Wobbuffet fell in love!");
+        MESSAGE("Wobbuffet is in love with the opposing Clefairy!");
+    }
+}
+#endif

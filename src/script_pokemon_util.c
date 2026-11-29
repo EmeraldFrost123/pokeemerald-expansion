@@ -100,13 +100,14 @@ void HasEnoughMonsForDoubleBattle(void)
 
 static bool32 CheckPartyMonHasHeldItem(enum Item item)
 {
-    int i;
+    int i, j;
 
     for (i = 0; i < PARTY_SIZE; i++)
     {
         enum Species species = GetMonData(&gParties[B_TRAINER_PLAYER][i], MON_DATA_SPECIES_OR_EGG);
-        if (species != SPECIES_NONE && species != SPECIES_EGG && GetMonData(&gParties[B_TRAINER_PLAYER][i], MON_DATA_HELD_ITEM) == item)
-            return TRUE;
+        for (j = 0; j < MAX_MON_ITEMS; j++)
+            if (species != SPECIES_NONE && species != SPECIES_EGG && GetMonData(&gParties[B_TRAINER_PLAYER][i], MON_DATA_HELD_ITEM + j) == item)
+                return TRUE;
     }
     return FALSE;
 }
@@ -120,7 +121,7 @@ bool8 DoesPartyHaveEnigmaBerry(void)
     return hasItem;
 }
 
-void CreateScriptedWildMon(enum Species species, u8 level, enum Item item)
+void CreateScriptedWildMon(enum Species species, u8 level, enum Item item, enum Item item2)
 {
     u8 heldItem[2];
 
@@ -137,8 +138,14 @@ void CreateScriptedWildMon(enum Species species, u8 level, enum Item item)
         heldItem[1] = item >> 8;
         SetMonData(&gParties[B_TRAINER_OPPONENT_A][0], MON_DATA_HELD_ITEM, heldItem);
     }
+    if (item2)
+    {
+        heldItem[0] = item2;
+        heldItem[1] = item2 >> 8;
+        SetMonData(&gParties[B_TRAINER_OPPONENT_A][0], MON_DATA_HELD_ITEM + 1, heldItem);
+    }
 }
-void CreateScriptedDoubleWildMon(enum Species species1, u8 level1, enum Item item1, enum Species species2, u8 level2, enum Item item2)
+void CreateScriptedDoubleWildMon(enum Species species1, u8 level1, enum Item item, enum Item item1, enum Species species2, u8 level2, enum Item item2, enum Item item3)
 {
     u8 heldItem1[2];
     u8 heldItem2[2];
@@ -150,11 +157,17 @@ void CreateScriptedDoubleWildMon(enum Species species1, u8 level1, enum Item ite
         RANDOM_UNOWN_LETTER);
     CreateMonWithIVs(&gParties[B_TRAINER_OPPONENT_A][0], species1, level1, personality, OTID_STRUCT_PLAYER_ID, USE_RANDOM_IVS);
     GiveMonInitialMoveset(&gParties[B_TRAINER_OPPONENT_A][0]);
+    if (item)
+    {
+        heldItem1[0] = item;
+        heldItem1[1] = item >> 8;
+        SetMonData(&gParties[B_TRAINER_OPPONENT_A][0], MON_DATA_HELD_ITEM, heldItem1);
+    }
     if (item1)
     {
         heldItem1[0] = item1;
         heldItem1[1] = item1 >> 8;
-        SetMonData(&gParties[B_TRAINER_OPPONENT_A][0], MON_DATA_HELD_ITEM, heldItem1);
+        SetMonData(&gParties[B_TRAINER_OPPONENT_A][0], MON_DATA_HELD_ITEM + 1, heldItem1);
     }
 
     personality = GetMonPersonality(species2,
@@ -168,6 +181,12 @@ void CreateScriptedDoubleWildMon(enum Species species1, u8 level1, enum Item ite
         heldItem2[0] = item2;
         heldItem2[1] = item2 >> 8;
         SetMonData(&gParties[B_TRAINER_OPPONENT_A][1], MON_DATA_HELD_ITEM, heldItem2);
+    }
+    if (item3)
+    {
+        heldItem2[0] = item3;
+        heldItem2[1] = item3 >> 8;
+        SetMonData(&gParties[B_TRAINER_OPPONENT_A][1], MON_DATA_HELD_ITEM + 1, heldItem2);
     }
 }
 
@@ -382,10 +401,11 @@ u32 ScriptGiveMonParameterized(u8 side, u8 slot, struct PokemonTemplate *monTemp
     return MON_GIVEN_TO_PARTY;
 }
 
-u32 ScriptGiveMon(enum Species species, u8 level, enum Item item)
+u32 ScriptGiveMon(enum Species species, u8 level, enum Item item, enum Item item2)
 {
     struct Pokemon mon;
     u8 heldItem[2];
+    u8 heldItem2[2];
 
     CreateRandomMon(&mon, species, level);
     if (item)
@@ -393,6 +413,12 @@ u32 ScriptGiveMon(enum Species species, u8 level, enum Item item)
         heldItem[0] = item;
         heldItem[1] = item >> 8;
         SetMonData(&mon, MON_DATA_HELD_ITEM, heldItem);
+    }
+    if (item2)
+    {
+        heldItem2[0] = item2;
+        heldItem2[1] = item2 >> 8;
+        SetMonData(&mon, MON_DATA_HELD_ITEM + 1, heldItem2);
     }
 
     return GiveScriptedMonToPlayer(&mon, PARTY_SIZE);
@@ -415,6 +441,7 @@ void ScrCmd_createmon(struct ScriptContext *ctx)
 
     u32 flags                 = ScriptReadWord(ctx);
     monTemplate.heldItem     = PARSE_FLAG(0, ITEM_NONE);
+
     if (flags & (1 << 1))
     {
         monTemplate.ball = VarGet(ScriptReadHalfword(ctx));

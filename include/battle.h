@@ -100,6 +100,8 @@ struct ProtectStruct
     u8 specialBattlerId:3;
     u8 lastHitBySpecialMove:1;
     u8 padding3:1;
+    u8 contraryDefiant; // 1 - Contrary + Defiant triggered (do not repeat). 0 - abilities not triggered together yet
+    u8 contraryCompetitive; // 1 - Contrary + Competitive triggered (do not repeat). 0 - abilities not triggered together yet
 };
 
 struct StatStages
@@ -146,6 +148,11 @@ struct SpecialStatus
     u8 statStageAmount2:4;
     // End of byte
     uq4_12_t storedTypeEffectiveness;
+    u8 switchInAbilityDone:1;
+    u8 switchInItemDone:1;
+    bool8 switchInTraitDone[MAX_MON_TRAITS];
+    bool8 endTurnTraitDone[MAX_MON_TRAITS];
+    u8 berryReducedType; // Catch for multiple berries and hidden power(multi)
 };
 
 struct SideTimer
@@ -190,7 +197,7 @@ struct AI_SavedBattleMon
 {
     enum Ability ability;
     enum Move moves[MAX_MON_MOVES];
-    enum Item heldItem;
+    enum Item heldItem[MAX_MON_ITEMS_INTERNAL];
     enum Species species:15;
     u16 saved:1;
     enum Type types[3];
@@ -199,8 +206,8 @@ struct AI_SavedBattleMon
 struct AiPartyMon
 {
     enum Species species;
-    enum Item item;
-    enum HoldEffect heldEffect;
+    enum Item items[MAX_MON_ITEMS_INTERNAL];
+    enum HoldEffect heldEffects[MAX_MON_ITEMS_INTERNAL];
     enum Ability ability;
     u16 level;
     enum Move moves[MAX_MON_MOVES];
@@ -230,8 +237,10 @@ struct SimulatedDamage
 struct AiLogicData
 {
     enum Ability abilities[MAX_BATTLERS_COUNT];
-    enum Item items[MAX_BATTLERS_COUNT];
-    enum HoldEffect holdEffects[MAX_BATTLERS_COUNT];
+    enum Ability innates[MAX_BATTLERS_COUNT][MAX_MON_INNATES];
+    enum Item items[MAX_BATTLERS_COUNT][MAX_MON_ITEMS_INTERNAL];
+    enum HoldEffect holdEffects[MAX_BATTLERS_COUNT][MAX_MON_ITEMS_INTERNAL];
+    u8 holdEffectParams[MAX_BATTLERS_COUNT][MAX_MON_ITEMS_INTERNAL];
     enum Move lastUsedMove[MAX_BATTLERS_COUNT];
     u8 hpPercents[MAX_BATTLERS_COUNT];
     enum Move partnerMove;
@@ -280,13 +289,13 @@ struct AiThinkingStruct
 struct BattleHistory
 {
     enum Ability abilities[MAX_BATTLERS_COUNT];
-    u8 itemEffects[MAX_BATTLERS_COUNT];
+    u8 itemEffects[MAX_BATTLERS_COUNT][MAX_MON_ITEMS_INTERNAL];
     enum Move usedMoves[MAX_BATTLERS_COUNT][MAX_MON_MOVES];
     enum Move moveHistory[MAX_BATTLERS_COUNT][AI_MOVE_HISTORY_COUNT]; // 3 last used moves for each battler
     u8 moveHistoryIndex[MAX_BATTLERS_COUNT];
     enum Item trainerItems[MAX_BATTLERS_COUNT];
     u8 itemsNo;
-    enum Item heldItems[MAX_BATTLERS_COUNT];
+    enum Item heldItem[MAX_BATTLERS_COUNT][MAX_MON_ITEMS_INTERNAL];
 };
 
 struct BattleScriptsStack
@@ -557,7 +566,7 @@ struct PartyState
     u32 isKnockedOff:1;
     u32 freezeTurns:2;
     u32 padding:3;
-    enum Item usedHeldItem;
+    enum Item usedHeldItems[MAX_MON_ITEMS_INTERNAL];
 };
 
 struct EventStates
@@ -650,7 +659,7 @@ struct BattleStruct
     } multiBuffer;
     u8 battlerKOAnimsRunning:3;
     u8 fickleBeamBoosted:1;
-    u8 unused2:1;
+    u8 friskedAbility:1; // If identifies two mons, show the ability pop-up only once (Multi)
     u8 toxicChainPriority:1; // If Toxic Chain will trigger on target, all other non volatiles will be blocked
     u8 battlersSorted:1; // To avoid unnessasery computation
     u8 unused1:1;
@@ -678,7 +687,7 @@ struct BattleStruct
     enum Ability tracedAbility[MAX_BATTLERS_COUNT];
     struct Illusion illusion[MAX_BATTLERS_COUNT];
     enum BattlerId soulheartBattlerId;
-    struct LostItem itemLost[MAX_BATTLE_TRAINERS][PARTY_SIZE];  // Pokemon that had items consumed or stolen (two bytes per party member per side)
+    struct LostItem itemLost[MAX_BATTLE_TRAINERS][PARTY_SIZE][MAX_MON_ITEMS];  // Pokemon that had items consumed or stolen (two bytes per party member per side per item slot)
     u8 blunderPolicy:1; // should blunder policy activate
     u8 redCardActivated :1;
     u8 snatchedMoveIsUsed:1;
@@ -743,6 +752,8 @@ struct BattleStruct
     u8 intimidateActivated:1;
     u8 allowPartingShot:1;
     u8 adrenalineOrbActivated:1; // prevents looping after an adrenaline stat changed
+    u8 defiantActivated[MAX_BATTLERS_COUNT]; // prevents looping from Contrary (Multi)
+    u8 competitiveActivated[MAX_BATTLERS_COUNT]; // prevents looping from Contrary (Multi)
 };
 
 struct AiBattleData
@@ -1030,11 +1041,18 @@ extern u16 gChosenMove;
 extern u16 gCalledMove;
 extern s32 gBideDmg[MAX_BATTLERS_COUNT];
 extern enum Item gLastUsedItem;
+extern u8 gLastItemSlot; //For random item slot selection that should match another random selection (Multi)
 extern enum Ability gLastUsedAbility;
+extern bool8 gNoAbility; // For times when an ability is not used (Multi)
+extern enum Ability gDisplayAbility;
+extern enum Ability gDisplayAbility2;
+extern enum BattlerId gDisplayBattler;
+extern enum Ability gTraitStack[MAX_BATTLERS_COUNT * (4 + MAX_MON_INNATES)][2]; //Needs to be high enough to hold every ability pop up in a turn.
 extern enum BattlerId gBattlerAttacker;
 extern enum BattlerId gBattlerTarget;
 extern enum BattlerId gBattlerFainted;
 extern enum BattlerId gEffectBattler;
+extern enum BattlerId gEffectBattler2;
 extern enum BattlerId gPotentialItemEffectBattler;
 extern u8 gAbsentBattlerFlags;
 extern u8 gMultiHitCounter;
@@ -1109,6 +1127,7 @@ extern u16 gBallToDisplay;
 extern bool8 gLastUsedBallMenuPresent;
 extern u8 gPartyCriticalHits[PARTY_SIZE];
 extern u8 gCategoryIconSpriteId;
+extern bool8 gDontSwitchInTraits;
 struct Pokemon *GetBattlerParty(enum BattlerId battler);
 struct Pokemon *GetTrainerParty(enum BattleTrainer trainer);
 struct Pokemon* GetBattlerMon(enum BattlerId battler);

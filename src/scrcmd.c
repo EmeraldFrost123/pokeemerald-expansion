@@ -2472,20 +2472,22 @@ bool8 ScrCmd_setwildbattle(struct ScriptContext *ctx)
     enum Species species = ScriptReadHalfword(ctx);
     u8 level = ScriptReadByte(ctx);
     enum Item item = ScriptReadHalfword(ctx);
+    enum Item item2 = ScriptReadHalfword(ctx);
     enum Species species2 = ScriptReadHalfword(ctx);
     u8 level2 = ScriptReadByte(ctx);
-    enum Item item2 = ScriptReadHalfword(ctx);
+    enum Item item3 = ScriptReadHalfword(ctx);
+    enum Item item4 = ScriptReadHalfword(ctx);
 
     Script_RequestEffects(SCREFF_V1);
 
     if (species2 == SPECIES_NONE)
     {
-        CreateScriptedWildMon(species, level, item);
+        CreateScriptedWildMon(species, level, item, item2);
         sIsScriptedWildDouble = FALSE;
     }
     else
     {
-        CreateScriptedDoubleWildMon(species, level, item, species2, level2, item2);
+        CreateScriptedDoubleWildMon(species, level, item, item2, species2, level2, item3, item4);
         sIsScriptedWildDouble = TRUE;
     }
 

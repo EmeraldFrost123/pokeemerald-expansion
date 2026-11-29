@@ -36,7 +36,7 @@ static bool32 CanUseSuperEffectiveMoveAgainstOpponents(enum BattlerId battler, e
 static bool32 CanUseSuperEffectiveMoveAgainstOpponent(enum BattlerId battler, enum BattlerId opposingBattler);
 static u32 GetSwitchinHazardsDamage(enum BattlerId battler);
 static u32 GetSwitchinSingleUseItemHealing(enum BattlerId battler, enum BattlerId opposingBattler, s32 currentHP);
-static bool32 AI_CanSwitchinAbilityTrapOpponent(enum Ability ability, enum BattlerId opposingBattler);
+static bool32 AI_CanSwitchinAbilityTrapOpponent(enum Ability ability, enum BattlerId opposingBattler, u32 species);
 static uq4_12_t GetTypeMatchupAgainstTypes(enum BattlerId opposingBattler, enum Type defType1, enum Type defType2);
 static enum Ability GetPartyMonAbilityForSwitchCalc(enum BattlerId battler, u32 monIndex, struct Pokemon *mon);
 static uq4_12_t GetBattlerTypeMatchup(enum BattlerId opposingBattler, enum BattlerId battler);
@@ -271,29 +271,27 @@ static bool32 AreStatsRaised(enum BattlerId battler)
 
 bool32 IsSwitchinTSpikesAffected(enum BattlerId battler)
 {
-    enum Ability ability = gAiLogicData->abilities[battler];
-    enum HoldEffect heldItemEffect = gAiLogicData->holdEffects[battler];
     enum BattlerId opposingBattler = GetOppositeBattler(battler);
-    bool32 ignoreItem = ((gFieldStatuses & STATUS_FIELD_MAGIC_ROOM) || ability == ABILITY_KLUTZ);
+    bool32 ignoreItem = ((gFieldStatuses & STATUS_FIELD_MAGIC_ROOM) || AI_BATTLER_HAS_TRAIT(battler, ABILITY_KLUTZ));
     if (gBattleMons[battler].status1 & STATUS1_ANY)
         return FALSE;
     if (IS_BATTLER_ANY_TYPE(battler, TYPE_POISON, TYPE_STEEL))
         return FALSE;
-    if (ability == ABILITY_IMMUNITY || AI_IsAbilityOnSide(battler, ABILITY_PASTEL_VEIL))
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_IMMUNITY) || AI_IsAbilityOnSide(battler, ABILITY_PASTEL_VEIL))
         return FALSE;
-    if ((heldItemEffect == HOLD_EFFECT_HEAVY_DUTY_BOOTS || heldItemEffect == HOLD_EFFECT_CURE_PSN || heldItemEffect == HOLD_EFFECT_CURE_STATUS) && !ignoreItem)
+    if ((Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_HEAVY_DUTY_BOOTS, gAiLogicData) || Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_CURE_PSN, gAiLogicData) || Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_CURE_STATUS, gAiLogicData)) && !ignoreItem)
         return FALSE;
     if (!AI_IsBattlerGrounded(battler))
         return FALSE;
-    if (IsMistyTerrainAffected(battler, ability, heldItemEffect, AI_GetSwitchinTerrain(battler)))
+    if (IsMistyTerrainAffected(battler, AI_GetSwitchinTerrain(battler)))
         return FALSE;
-    if (IsLeafGuardProtected(battler, ability))
+    if (IsLeafGuardProtected(battler))
         return FALSE;
-    if (IsShieldsDownProtected(battler, ability))
+    if (IsShieldsDownProtected(battler))
         return FALSE;
     if (IsFlowerVeilProtected(battler))
         return FALSE;
-    if (IsSafeguardProtected(opposingBattler, battler, gAiLogicData->abilities[opposingBattler]))
+    if (IsSafeguardProtected(opposingBattler, battler))
         return FALSE;
     return TRUE;
 }
@@ -308,8 +306,8 @@ static bool32 AI_DoesChoiceEffectBlockMove(enum BattlerId battler, enum Move mov
 {
     // Choice locked into something else
     if (gAiLogicData->lastUsedMove[battler] != MOVE_NONE && gAiLogicData->lastUsedMove[battler] != move
-    && (IsHoldEffectChoice(GetBattlerHoldEffect(battler) && IsBattlerItemEnabled(battler))
-        || gAiLogicData->abilities[battler] == ABILITY_GORILLA_TACTICS))
+     && ((BattlerHasHoldEffectChoice(battler) && IsBattlerItemEnabled(battler))
+     || AI_BATTLER_HAS_TRAIT(battler, ABILITY_GORILLA_TACTICS)))
         return TRUE;
     return FALSE;
 }
@@ -386,7 +384,7 @@ static bool32 ShouldSwitchIfHasBadOdds(struct SwitchAiContext *switchContext)
     // Start assessing whether or not mon has bad odds
     // Jump straight to switching out in cases where mon gets OHKO'd
     if ((switchContext->battlerGetsOHKOd && !switchContext->canBattlerWin1v1) && (gBattleMons[switchContext->battler].hp >= gBattleMons[switchContext->battler].maxHP / 2 // And the current mon has at least 1/2 their HP, or 1/4 HP and Regenerator
-            || (gAiLogicData->abilities[switchContext->battler] == ABILITY_REGENERATOR && gBattleMons[switchContext->battler].hp >= gBattleMons[switchContext->battler].maxHP / 4)))
+            || (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_REGENERATOR) && gBattleMons[switchContext->battler].hp >= gBattleMons[switchContext->battler].maxHP / 4)))
     {
         // 50% chance to stay in regardless
         if (RandomPercentage(RNG_AI_SWITCH_HASBADODDS, (100 - GetSwitchChance(SHOULD_SWITCH_HASBADODDS))) && !gAiLogicData->aiPredictionInProgress)
@@ -401,7 +399,7 @@ static bool32 ShouldSwitchIfHasBadOdds(struct SwitchAiContext *switchContext)
     {
         if (!switchContext->hasEffectiveMove // If the AI doesn't have a super effective move
         && (gBattleMons[switchContext->battler].hp >= gBattleMons[switchContext->battler].maxHP / 2 // And the current mon has at least 1/2 their HP, or 1/4 HP and Regenerator
-            || (gAiLogicData->abilities[switchContext->battler] == ABILITY_REGENERATOR
+            || (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_REGENERATOR)
             && gBattleMons[switchContext->battler].hp >= gBattleMons[switchContext->battler].maxHP / 4)))
         {
             // Then check if they have an important status move, which is worth using even in a bad matchup
@@ -422,7 +420,7 @@ static bool32 ShouldSwitchIfHasBadOdds(struct SwitchAiContext *switchContext)
 static bool32 ShouldSwitchIfTruant(struct SwitchAiContext *switchContext)
 {
     // Switch if mon with truant is bodied by Protect or invulnerability spam
-    if (gAiLogicData->abilities[switchContext->battler] == ABILITY_TRUANT
+    if (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_TRUANT)
         && IsTruantMonVulnerable(switchContext->battler, switchContext->opposingBattler)
         && gBattleMons[switchContext->battler].volatiles.truantCounter
         && gBattleMons[switchContext->battler].hp >= gBattleMons[switchContext->battler].maxHP / 2
@@ -463,7 +461,7 @@ static u32 FindMonWithMoveOfEffectiveness(struct SwitchAiContext *switchContext,
 
 static bool32 CanMoveAffectTarget(struct DamageContext *ctx, u32 moveIndex)
 {
-    if (ctx->move != MOVE_NONE
+        if (ctx->move != MOVE_NONE
         && gAiLogicData->effectiveness[ctx->battlerAtk][ctx->battlerDef][moveIndex] > UQ_4_12(0.0)
         && !AI_CanMoveBeBlockedByTarget(ctx))
         return TRUE;
@@ -487,10 +485,6 @@ static bool32 ShouldSwitchIfAllMovesBad(struct SwitchAiContext *switchContext)
     ctx.aiCalc = TRUE;
     ctx.weather = AI_GetWeather();
     ctx.terrain = gFieldTimers.terrain; // Should check current terrain
-    ctx.abilities[ctx.battlerAtk] = gAiLogicData->abilities[ctx.battlerAtk];
-    ctx.abilities[ctx.battlerDef] = gAiLogicData->abilities[ctx.battlerDef];
-    ctx.holdEffects[ctx.battlerAtk] = gAiLogicData->holdEffects[ctx.battlerAtk];
-    ctx.holdEffects[ctx.battlerDef] = gAiLogicData->holdEffects[ctx.battlerDef];
 
     // Switch if no moves affect opponents
     if (IsDoubleBattle())
@@ -509,8 +503,6 @@ static bool32 ShouldSwitchIfAllMovesBad(struct SwitchAiContext *switchContext)
             {
                 // Set partner data in ctx
                 ctx.battlerDef = opposingPartner;
-                ctx.abilities[ctx.battlerDef] = gAiLogicData->abilities[ctx.battlerDef];
-                ctx.holdEffects[ctx.battlerDef] = gAiLogicData->holdEffects[ctx.battlerDef];
                 if (!IsMoveBad(&ctx, moveIndex))
                     return FALSE;
                 // Restore opposing battler for next move check
@@ -546,7 +538,7 @@ static bool32 ShouldSwitchIfWonderGuard(struct SwitchAiContext *switchContext)
     if (IsDoubleBattle())
         return FALSE;
 
-    if (gAiLogicData->abilities[switchContext->opposingBattler] != ABILITY_WONDER_GUARD)
+    if (!AI_BATTLER_HAS_TRAIT(switchContext->opposingBattler, ABILITY_WONDER_GUARD))
         return FALSE;
 
     // Check if Pokémon has a super effective move.
@@ -568,14 +560,11 @@ static bool32 FindMonThatAbsorbsOpponentsMove(struct SwitchAiContext *switchCont
 {
     u8 numAbsorbingAbilities = 0;
     enum Ability absorbingTypeAbilities[8]; // Max needed for type + move property absorbers
-    enum Ability partyMonAbility;
 
     enum Type incomingType  = GetDynamicMoveType(
                                     GetBattlerMon(switchContext->opposingBattler),
                                     switchContext->incomingMove,
                                     switchContext->opposingBattler,
-                                    gAiLogicData->abilities[switchContext->opposingBattler],
-                                    gAiLogicData->holdEffects[switchContext->opposingBattler],
                                     MON_IN_BATTLE
                                 );
 
@@ -592,7 +581,7 @@ static bool32 FindMonThatAbsorbsOpponentsMove(struct SwitchAiContext *switchCont
         return FALSE;
     if (AreStatsRaised(switchContext->battler))
         return FALSE;
-    if (IsMoldBreakerTypeAbility(switchContext->opposingBattler, gAiLogicData->abilities[switchContext->opposingBattler], switchContext->incomingMove))
+    if (HasMoldBreakerTypeAbility(switchContext->opposingBattler, switchContext->incomingMove))
         return FALSE;
     if (switchContext->canBattlerWin1v1)
         return FALSE;
@@ -652,7 +641,7 @@ static bool32 FindMonThatAbsorbsOpponentsMove(struct SwitchAiContext *switchCont
     // Check current mon for all absorbing abilities
     for (u32 absorbingAbilityIndex = 0; absorbingAbilityIndex < numAbsorbingAbilities; absorbingAbilityIndex++)
     {
-        if (gAiLogicData->abilities[switchContext->battler] == absorbingTypeAbilities[absorbingAbilityIndex])
+        if (AI_BATTLER_HAS_TRAIT(switchContext->battler, absorbingTypeAbilities[absorbingAbilityIndex]))
             return FALSE;
     }
 
@@ -662,12 +651,13 @@ static bool32 FindMonThatAbsorbsOpponentsMove(struct SwitchAiContext *switchCont
         if (!(switchContext->eligiblePartyMons & (1u << monIndex)))
             continue;
 
-        partyMonAbility = GetPartyMonAbilityForSwitchCalc(switchContext->battler, monIndex, &switchContext->party[monIndex]);
+        struct Pokemon *party;
+        party = GetBattlerParty(switchContext->battler);
 
         for (u32 absorbingAbilityIndex = 0; absorbingAbilityIndex < numAbsorbingAbilities; absorbingAbilityIndex++)
         {
             // Found a mon
-            if (absorbingTypeAbilities[absorbingAbilityIndex] == partyMonAbility && RandomPercentage(RNG_AI_SWITCH_ABSORBING, GetSwitchChance(SHOULD_SWITCH_ABSORBS_MOVE)))
+            if (MonHasTrait(&party[monIndex], absorbingTypeAbilities[absorbingAbilityIndex]) && RandomPercentage(RNG_AI_SWITCH_ABSORBING, GetSwitchChance(SHOULD_SWITCH_ABSORBS_MOVE)))
                 return SetSwitchinAndSwitch(switchContext->battler, monIndex);
         }
     }
@@ -704,6 +694,7 @@ static bool32 ShouldSwitchIfOpponentChargingOrInvulnerable(struct SwitchAiContex
 static bool32 ShouldSwitchIfTrapperInParty(struct SwitchAiContext *switchContext)
 {
     enum Ability partyMonAbility;
+    u32 species;
 
     // Only use this if AI_FLAG_SMART_SWITCHING is set for the trainer
     if (!(gAiThinkingStruct->aiFlags[switchContext->battler] & AI_FLAG_SMART_SWITCHING))
@@ -719,8 +710,8 @@ static bool32 ShouldSwitchIfTrapperInParty(struct SwitchAiContext *switchContext
             continue;
 
         partyMonAbility = GetPartyMonAbilityForSwitchCalc(switchContext->battler, monIndex, &switchContext->party[monIndex]);
-
-        if (AI_CanSwitchinAbilityTrapOpponent(partyMonAbility, switchContext->opposingBattler) || (AI_CanSwitchinAbilityTrapOpponent(gAiLogicData->abilities[switchContext->opposingBattler], switchContext->opposingBattler) && partyMonAbility == ABILITY_TRACE))
+        species = GetMonData(&switchContext->party[monIndex], MON_DATA_SPECIES);
+        if (AI_CanSwitchinAbilityTrapOpponent(partyMonAbility, switchContext->opposingBattler, species) || (AI_CanSwitchinAbilityTrapOpponent(gAiLogicData->abilities[switchContext->opposingBattler], switchContext->opposingBattler, gBattleMons[switchContext->opposingBattler].species) && partyMonAbility == ABILITY_TRACE))
         {
             // If mon in slot i is the most suitable switchin candidate, then it's a trapper than wins 1v1
             if (monIndex == gAiLogicData->mostSuitableMonId[switchContext->battler] && RandomPercentage(RNG_AI_SWITCH_TRAPPER, GetSwitchChance(SHOULD_SWITCH_TRAPPER)))
@@ -733,13 +724,12 @@ static bool32 ShouldSwitchIfTrapperInParty(struct SwitchAiContext *switchContext
 static bool32 ShouldSwitchIfBadlyStatused(struct SwitchAiContext *switchContext)
 {
     bool32 switchMon = FALSE;
-    enum Ability monAbility = gAiLogicData->abilities[switchContext->battler];
-    enum HoldEffect holdEffect = gAiLogicData->holdEffects[switchContext->battler];
-
+    enum Ability AIBattlerTraits[MAX_MON_TRAITS];
+    AI_STORE_BATTLER_TRAITS(switchContext->battler);
     //Perish Song
     if (gBattleMons[switchContext->battler].volatiles.perishSong
         && gBattleMons[switchContext->battler].volatiles.perishSongTimer == 0
-        && monAbility != ABILITY_SOUNDPROOF
+        && !SearchTraits(AIBattlerTraits, ABILITY_SOUNDPROOF)
         && RandomPercentage(RNG_AI_SWITCH_PERISH_SONG, GetSwitchChance(SHOULD_SWITCH_PERISH_SONG)))
         return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
 
@@ -747,7 +737,7 @@ static bool32 ShouldSwitchIfBadlyStatused(struct SwitchAiContext *switchContext)
     {
         //Yawn
         if (gBattleMons[switchContext->battler].volatiles.yawn
-            && CanBeSlept(switchContext->battler, switchContext->battler, monAbility, BLOCKED_BY_SLEEP_CLAUSE)
+            && CanBeSlept(switchContext->battler, switchContext->battler, BLOCKED_BY_SLEEP_CLAUSE)
             && gBattleMons[switchContext->battler].hp > gBattleMons[switchContext->battler].maxHP / 3
             && RandomPercentage(RNG_AI_SWITCH_YAWN, GetSwitchChance(SHOULD_SWITCH_YAWN)))
         {
@@ -763,23 +753,26 @@ static bool32 ShouldSwitchIfBadlyStatused(struct SwitchAiContext *switchContext)
                 switchMon = FALSE;
 
             // Checks to see if active Pokemon can do something against sleep
-            if ((monAbility == ABILITY_NATURAL_CURE
-                || monAbility == ABILITY_SHED_SKIN
-                || monAbility == ABILITY_EARLY_BIRD)
-                || holdEffect == (HOLD_EFFECT_CURE_SLP | HOLD_EFFECT_CURE_STATUS)
+            if ((SearchTraits(AIBattlerTraits, ABILITY_NATURAL_CURE)
+                || SearchTraits(AIBattlerTraits, ABILITY_SHED_SKIN)
+                || SearchTraits(AIBattlerTraits, ABILITY_EARLY_BIRD))
+                || Ai_BattlerHasHoldEffect(switchContext->battler, HOLD_EFFECT_CURE_SLP, gAiLogicData) || Ai_BattlerHasHoldEffect(switchContext->battler, HOLD_EFFECT_CURE_STATUS, gAiLogicData)
                 || HasMoveWithEffect(switchContext->battler, EFFECT_SLEEP_TALK)
                 || (HasMoveWithEffect(switchContext->battler, EFFECT_SNORE) && gAiLogicData->effectiveness[switchContext->battler][switchContext->opposingBattler][GetBattlerMoveIndexWithEffect(switchContext->battler, EFFECT_SNORE)] >= UQ_4_12(1.0))
-                || (IsBattlerGrounded(switchContext->battler, monAbility, gAiLogicData->holdEffects[switchContext->battler])
+                || (IsBattlerGrounded(switchContext->battler)
                     && (HasMove(switchContext->battler, MOVE_MISTY_TERRAIN) || HasMove(switchContext->battler, MOVE_ELECTRIC_TERRAIN)))
                 )
                 switchMon = FALSE;
 
             // Check if Active Pokemon evasion boosted and might be able to dodge until awake
+            enum Ability AIBattlerTraits[MAX_MON_TRAITS];
+            AI_STORE_BATTLER_TRAITS(switchContext->opposingBattler);
+
             if (gBattleMons[switchContext->battler].statStages[STAT_EVASION] > (DEFAULT_STAT_STAGE + 3)
-                && gAiLogicData->abilities[switchContext->opposingBattler] != ABILITY_UNAWARE
-                && gAiLogicData->abilities[switchContext->opposingBattler] != ABILITY_KEEN_EYE
-                && gAiLogicData->abilities[switchContext->opposingBattler] != ABILITY_MINDS_EYE
-                && (GetConfig(B_ILLUMINATE_EFFECT) >= GEN_9 && gAiLogicData->abilities[switchContext->opposingBattler] != ABILITY_ILLUMINATE)
+                && !SearchTraits(AIBattlerTraits, ABILITY_UNAWARE)
+                && !SearchTraits(AIBattlerTraits, ABILITY_KEEN_EYE)
+                && !SearchTraits(AIBattlerTraits, ABILITY_MINDS_EYE)
+                && GetConfig(B_ILLUMINATE_EFFECT) >= GEN_9 && !(SearchTraits(AIBattlerTraits, ABILITY_ILLUMINATE))
                 && !gBattleMons[switchContext->battler].volatiles.foresight
                 && !gBattleMons[switchContext->battler].volatiles.miracleEye)
                 switchMon = FALSE;
@@ -789,7 +782,7 @@ static bool32 ShouldSwitchIfBadlyStatused(struct SwitchAiContext *switchContext)
         }
 
         // Secondary Damage
-        if (monAbility != ABILITY_MAGIC_GUARD
+        if (!AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_MAGIC_GUARD)
             && !AiExpectsToFaintPlayer(switchContext->battler)
             && gAiLogicData->mostSuitableMonId[switchContext->battler] != PARTY_SIZE)
         {
@@ -836,7 +829,7 @@ static bool32 CanPalafinZeroSafelyUseHitEscape(enum BattlerId battlerAtk, enum M
     enum Type moveType;
 
     if (gBattleMons[battlerAtk].species != SPECIES_PALAFIN_ZERO
-     || gAiLogicData->abilities[battlerAtk] != ABILITY_ZERO_TO_HERO)
+     || !AI_BATTLER_HAS_TRAIT(battlerAtk, ABILITY_ZERO_TO_HERO))
         return FALSE;
 
     if (GetMoveEffect(move) != EFFECT_HIT_ESCAPE)
@@ -858,8 +851,6 @@ static bool32 CanPalafinZeroSafelyUseHitEscape(enum BattlerId battlerAtk, enum M
     ctx.moveType = moveType;
     ctx.weather = GetWeather();
     ctx.terrain = gFieldTimers.terrain; // Curr terrain check
-    ctx.holdEffects[ctx.battlerAtk] = gAiLogicData->holdEffects[battlerAtk];
-    ctx.abilities[ctx.battlerAtk] = gAiLogicData->abilities[battlerAtk];
 
 
     for (enum BattlerId battlerDef = 0; battlerDef < gBattlersCount; battlerDef++)
@@ -867,22 +858,18 @@ static bool32 CanPalafinZeroSafelyUseHitEscape(enum BattlerId battlerAtk, enum M
         if (!IsBattlerAlive(battlerDef) || IsBattlerAlly(battlerDef, battlerAtk))
             continue;
 
-        enum Ability abilityDef = AI_GetMoldBreakerSanitizedAbility(
+        bool32 moldBreakerNegated = AI_MoldBreakerNegates(
             battlerAtk,
-            gAiLogicData->abilities[battlerAtk],
-            gAiLogicData->abilities[battlerDef],
-            gAiLogicData->holdEffects[battlerDef],
+            battlerDef,
             move
         );
 
         ctx.battlerDef = battlerDef;
-        ctx.holdEffects[ctx.battlerDef] = gAiLogicData->holdEffects[battlerDef];
-        ctx.abilities[ctx.battlerDef] = abilityDef;
 
         if (AI_CanMoveBeBlockedByTarget(&ctx))
         {
-            if ((moveType == TYPE_WATER && abilityDef == ABILITY_STORM_DRAIN)
-             || (moveType == TYPE_ELECTRIC && abilityDef == ABILITY_LIGHTNING_ROD))
+            if ((moveType == TYPE_WATER && !moldBreakerNegated && AI_BATTLER_HAS_TRAIT(battlerDef, ABILITY_STORM_DRAIN))
+             || (moveType == TYPE_ELECTRIC && !moldBreakerNegated && AI_BATTLER_HAS_TRAIT(battlerDef, ABILITY_LIGHTNING_ROD)))
                 absorberOnField = TRUE;
             gAiLogicData->effectiveness[battlerAtk][battlerDef][moveIndex] = UQ_4_12(0.0);
             continue;
@@ -920,7 +907,8 @@ static bool32 IsOpponentPhysicalAttacker(enum BattlerId battler, enum BattlerId 
 
 static bool32 CanIntimidateLowerOpponentAtk(enum BattlerId battler, enum BattlerId opposingBattler)
 {
-    enum Ability abilityDef = gAiLogicData->abilities[opposingBattler];
+    enum Ability AIBattlerTraits[MAX_MON_TRAITS];
+    AI_STORE_BATTLER_TRAITS(opposingBattler);
 
     // If Attack is already at -2 or lower, repeated Intimidate cycles aren't worth it.
     if (gBattleMons[opposingBattler].statStages[STAT_ATK] <= DEFAULT_STAT_STAGE - 2)
@@ -929,7 +917,7 @@ static bool32 CanIntimidateLowerOpponentAtk(enum BattlerId battler, enum Battler
     if (gBattleMons[opposingBattler].volatiles.substitute)
         return FALSE;
 
-    if (gAiLogicData->holdEffects[opposingBattler] == HOLD_EFFECT_CLEAR_AMULET)
+    if (Ai_BattlerHasHoldEffect(opposingBattler, HOLD_EFFECT_CLEAR_AMULET, gAiLogicData))
         return FALSE;
 
     if (gSideStatuses[GetBattlerSide(opposingBattler)] & SIDE_STATUS_MIST)
@@ -938,29 +926,19 @@ static bool32 CanIntimidateLowerOpponentAtk(enum BattlerId battler, enum Battler
     if (IS_BATTLER_OF_TYPE(opposingBattler, TYPE_GRASS) && AI_IsAbilityOnSide(opposingBattler, ABILITY_FLOWER_VEIL))
         return FALSE;
 
-    switch (abilityDef)
-    {
-    case ABILITY_HYPER_CUTTER:
-    case ABILITY_CLEAR_BODY:
-    case ABILITY_FULL_METAL_BODY:
-    case ABILITY_WHITE_SMOKE:
+    if (SearchTraits(AIBattlerTraits, ABILITY_HYPER_CUTTER)
+    || SearchTraits(AIBattlerTraits, ABILITY_CLEAR_BODY)
+    || SearchTraits(AIBattlerTraits, ABILITY_FULL_METAL_BODY)
+    || SearchTraits(AIBattlerTraits, ABILITY_WHITE_SMOKE))
         return FALSE;
-    default:
-        break;
-    }
 
     if (GetConfig(B_UPDATED_INTIMIDATE) >= GEN_8)
     {
-        switch (abilityDef)
-        {
-        case ABILITY_INNER_FOCUS:
-        case ABILITY_SCRAPPY:
-        case ABILITY_OWN_TEMPO:
-        case ABILITY_OBLIVIOUS:
+        if (SearchTraits(AIBattlerTraits, ABILITY_INNER_FOCUS)
+        || SearchTraits(AIBattlerTraits, ABILITY_SCRAPPY)
+        || SearchTraits(AIBattlerTraits, ABILITY_OWN_TEMPO)
+        || SearchTraits(AIBattlerTraits, ABILITY_OBLIVIOUS))
             return FALSE;
-        default:
-            break;
-        }
     }
 
     return TRUE;
@@ -977,10 +955,9 @@ static bool32 ShouldSwitchIfIntimidateBenefit(struct SwitchAiContext *switchCont
 
     if (IsBattlerAlive(switchContext->opposingBattler))
     {
-        enum Ability abilityDef = gAiLogicData->abilities[switchContext->opposingBattler];
         bool32 canLowerAtk = CanIntimidateLowerOpponentAtk(switchContext->battler, switchContext->opposingBattler);
 
-        if (canLowerAtk && (DoesIntimidateRaiseStats(abilityDef) || abilityDef == ABILITY_MIRROR_ARMOR))
+        if (canLowerAtk && (DoesIntimidateRaiseStats(switchContext->opposingBattler) || AI_BATTLER_HAS_TRAIT(switchContext->opposingBattler, ABILITY_MIRROR_ARMOR)))
             return FALSE;
         if (canLowerAtk && IsOpponentPhysicalAttacker(switchContext->battler, switchContext->opposingBattler))
             hasValidTarget = TRUE;
@@ -988,10 +965,9 @@ static bool32 ShouldSwitchIfIntimidateBenefit(struct SwitchAiContext *switchCont
 
     if (IsDoubleBattle() && IsBattlerAlive(opposingPartner))
     {
-        enum Ability abilityDef = gAiLogicData->abilities[opposingPartner];
         bool32 canLowerAtk = CanIntimidateLowerOpponentAtk(switchContext->battler, opposingPartner);
 
-        if (canLowerAtk && (DoesIntimidateRaiseStats(abilityDef) || abilityDef == ABILITY_MIRROR_ARMOR))
+        if (canLowerAtk && (DoesIntimidateRaiseStats(opposingPartner) || AI_BATTLER_HAS_TRAIT(opposingPartner, ABILITY_MIRROR_ARMOR)))
             return FALSE;
         if (canLowerAtk && IsOpponentPhysicalAttacker(switchContext->battler, opposingPartner))
             hasValidTarget = TRUE;
@@ -1007,44 +983,39 @@ static bool32 ShouldSwitchIfAbilityBenefit(struct SwitchAiContext *switchContext
         || IsNeutralizingGasOnField())
         return FALSE;
 
-    switch (gAiLogicData->abilities[switchContext->battler])
+    if (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_NATURAL_CURE))
     {
-    case ABILITY_NATURAL_CURE:
         //Attempt to cure bad ailment
         if (gBattleMons[switchContext->battler].status1 & (STATUS1_SLEEP | STATUS1_FREEZE | STATUS1_TOXIC_POISON)
             && gAiLogicData->mostSuitableMonId[switchContext->battler] != PARTY_SIZE
             && (switchContext->hasStatRaised ? RandomPercentage(RNG_AI_SWITCH_NATURAL_CURE, GetSwitchChance(SHOULD_SWITCH_NATURAL_CURE_STRONG_STATS_RAISED)) : RandomPercentage(RNG_AI_SWITCH_NATURAL_CURE, GetSwitchChance(SHOULD_SWITCH_NATURAL_CURE_STRONG))))
-            break;
+            return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
         //Attempt to cure lesser ailment
         if ((gBattleMons[switchContext->battler].status1 & STATUS1_ANY)
             && (gBattleMons[switchContext->battler].hp >= gBattleMons[switchContext->battler].maxHP / 2)
             && gAiLogicData->mostSuitableMonId[switchContext->battler] != PARTY_SIZE
             && (switchContext->hasStatRaised ? RandomPercentage(RNG_AI_SWITCH_NATURAL_CURE, GetSwitchChance(SHOULD_SWITCH_NATURAL_CURE_WEAK_STATS_RAISED)) : RandomPercentage(RNG_AI_SWITCH_NATURAL_CURE, GetSwitchChance(SHOULD_SWITCH_NATURAL_CURE_WEAK))))
-            break;
-
-        return FALSE;
-
-    case ABILITY_REGENERATOR:
+            return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
+    }
+    if (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_REGENERATOR))
+    {
         //Don't switch if ailment
         if (gBattleMons[switchContext->battler].status1 & STATUS1_ANY)
             return FALSE;
         if ((gBattleMons[switchContext->battler].hp <= ((gBattleMons[switchContext->battler].maxHP * 2) / 3))
              && gAiLogicData->mostSuitableMonId[switchContext->battler] != PARTY_SIZE
              && (switchContext->hasStatRaised ? RandomPercentage(RNG_AI_SWITCH_REGENERATOR, GetSwitchChance(SHOULD_SWITCH_REGENERATOR_STATS_RAISED)) : RandomPercentage(RNG_AI_SWITCH_REGENERATOR, GetSwitchChance(SHOULD_SWITCH_REGENERATOR))))
-            break;
-
-        return FALSE;
-
-    case ABILITY_INTIMIDATE:
+            return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
+    }
+    if (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_INTIMIDATE))
+    {
         // TODO: In ShouldSwitch cleanup, gate Intimidate cycling behind "stay in instead if the current mon wins the 1v1" to avoid duplicating Bad Odds logic here.
         if (ShouldSwitchIfIntimidateBenefit(switchContext)
             && gAiLogicData->mostSuitableMonId[switchContext->battler] != PARTY_SIZE
             && (switchContext->hasStatRaised ? RandomPercentage(RNG_AI_SWITCH_INTIMIDATE, GetSwitchChance(SHOULD_SWITCH_INTIMIDATE_STATS_RAISED)) : RandomPercentage(RNG_AI_SWITCH_INTIMIDATE, GetSwitchChance(SHOULD_SWITCH_INTIMIDATE))))
-            break;
-
-        return FALSE;
-
-    case ABILITY_ZERO_TO_HERO:
+            return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
+    }
+    if (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_ZERO_TO_HERO))
     {
         u32 moveIndex;
 
@@ -1059,14 +1030,10 @@ static bool32 ShouldSwitchIfAbilityBenefit(struct SwitchAiContext *switchContext
             return FALSE;
 
         // No safe pivot is available, so switch directly to transform.
-        break;
+        return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
     }
 
-    default:
         return FALSE;
-    }
-
-    return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
 }
 
 // Consider switching to pass Wish to a teammate that benefits from the heal
@@ -1134,10 +1101,9 @@ static bool32 CanUseSuperEffectiveMoveAgainstOpponents(enum BattlerId battler, e
 static bool32 CanMonSurviveHazardSwitchin(struct SwitchAiContext *switchContext)
 {
     u32 hazardDamage = 0, battlerHp = gBattleMons[switchContext->battler].hp;
-    enum Ability ability = gAiLogicData->abilities[switchContext->battler];
     enum Move aiMove;
 
-    if (ability == ABILITY_REGENERATOR)
+    if (AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_REGENERATOR))
         battlerHp = (battlerHp * 133) / 100; // Account for Regenerator healing
 
     hazardDamage = GetSwitchinHazardsDamage(switchContext->battler);
@@ -1199,10 +1165,6 @@ static bool32 ShouldSwitchIfBadChoiceLock(struct SwitchAiContext *switchContext)
     ctx.battlerDef = switchContext->opposingBattler;
     ctx.move = ctx.chosenMove = ctx.baseMove = choicedMove;
     ctx.moveType = GetBattleMoveType(choicedMove);
-    ctx.abilities[ctx.battlerAtk] = gAiLogicData->abilities[ctx.battlerAtk];
-    ctx.abilities[ctx.battlerDef] = gAiLogicData->abilities[ctx.battlerDef];
-    ctx.holdEffects[ctx.battlerAtk] = gAiLogicData->holdEffects[ctx.battlerAtk];
-    ctx.holdEffects[ctx.battlerDef] = gAiLogicData->holdEffects[ctx.battlerDef];
 
     // Not locked in to anything yet, or not choiced
     if (choicedMove == MOVE_NONE)
@@ -1213,20 +1175,18 @@ static bool32 ShouldSwitchIfBadChoiceLock(struct SwitchAiContext *switchContext)
     if (IsDoubleBattle())
     {
         enum BattlerId opposingPartner = GetPartnerBattler(switchContext->opposingBattler);
-        if (IsHoldEffectChoice(ctx.holdEffects[ctx.battlerAtk]) && IsBattlerItemEnabled(switchContext->battler))
+        if (BattlerHasHoldEffectChoice(ctx.battlerAtk) && IsBattlerItemEnabled(switchContext->battler))
         {
             if (GetMoveCategory(choicedMove) == DAMAGE_CATEGORY_STATUS || !CanMoveAffectTarget(&ctx, moveIndex))
             {
                 // Set partner data in ctx
                 ctx.battlerDef = opposingPartner;
-                ctx.abilities[ctx.battlerDef] = gAiLogicData->abilities[ctx.battlerDef];
-                ctx.holdEffects[ctx.battlerDef] = gAiLogicData->holdEffects[ctx.battlerDef];
                 if (!CanMoveAffectTarget(&ctx, moveIndex) && RandomPercentage(RNG_AI_SWITCH_CHOICE_LOCKED, GetSwitchChance(SHOULD_SWITCH_CHOICE_LOCKED)))
                     return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
             }
         }
     }
-    else if (IsHoldEffectChoice(ctx.holdEffects[ctx.battlerAtk]) && IsBattlerItemEnabled(switchContext->battler))
+    else if (BattlerHasHoldEffectChoice(ctx.battlerAtk) && IsBattlerItemEnabled(switchContext->battler))
     {
         if ((GetMoveCategory(choicedMove) == DAMAGE_CATEGORY_STATUS || !CanMoveAffectTarget(&ctx, moveIndex)) && RandomPercentage(RNG_AI_SWITCH_CHOICE_LOCKED, GetSwitchChance(SHOULD_SWITCH_CHOICE_LOCKED)))
             return SetSwitchinAndSwitch(switchContext->battler, PARTY_SIZE);
@@ -1343,7 +1303,7 @@ void GetShouldSwitchMoveData(struct SwitchAiContext *switchContext)
                 bestPlayerMove = playerMove;
                 minHitsToKOAI = hitsToKOAI;
             }
-            if (GetBattleMovePriority(switchContext->opposingBattler, gAiLogicData->abilities[switchContext->opposingBattler], playerMove) > 0 && hitsToKOAI < minHitsToKOAIPriority && !AI_DoesChoiceEffectBlockMove(switchContext->opposingBattler, playerMove))
+            if (GetBattleMovePriority(switchContext->opposingBattler, playerMove) > 0 && hitsToKOAI < minHitsToKOAIPriority && !AI_DoesChoiceEffectBlockMove(switchContext->opposingBattler, playerMove))
             {
                 bestPlayerPriorityMove = playerMove;
                 minHitsToKOAIPriority = hitsToKOAI;
@@ -1519,7 +1479,7 @@ bool32 ShouldStayInToUseMove(struct SwitchAiContext *switchContext)
         // An unsafe hit escape move must not override Palafin-Zero's hard-switch decision.
         if (effect == EFFECT_HIT_ESCAPE
          && gBattleMons[switchContext->battler].species == SPECIES_PALAFIN_ZERO
-         && gAiLogicData->abilities[switchContext->battler] == ABILITY_ZERO_TO_HERO
+         && AI_BATTLER_HAS_TRAIT(switchContext->battler, ABILITY_ZERO_TO_HERO)
          && !CanPalafinZeroSafelyUseHitEscape(switchContext->battler, move))
             continue;
 
@@ -1587,40 +1547,50 @@ bool32 IsSwitchinValid(enum BattlerId battler)
 
 static u32 GetSwitchinSingleUseItemHealing(enum BattlerId battler, enum BattlerId opposingBattler, s32 currentHP)
 {
-    enum Item aiItem = gAiLogicData->items[battler];
+    enum Item aiItem;
     u32 maxHP = gBattleMons[battler].maxHP;
     s32 itemHeal = 0;
 
     // Check if we're at a single use healing item threshold
-    if (currentHP <= 0
-     || gAiLogicData->abilities[battler] == ABILITY_KLUTZ
-     || (gAiLogicData->abilities[opposingBattler] == ABILITY_UNNERVE && GetItemPocket(aiItem) == POCKET_BERRIES))
+    if ((currentHP <= 0)
+     || AI_BATTLER_HAS_TRAIT(battler, ABILITY_KLUTZ)
+     || (AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_UNNERVE) && BattlerHasBerry(battler)))
         return itemHeal;
 
-    switch (GetItemHoldEffect(aiItem))
+    for (u32 i = 0; i < MAX_MON_ITEMS; i++)
     {
-    case HOLD_EFFECT_RESTORE_HP:
-        if (currentHP < maxHP / 2)
-            itemHeal = GetItemHoldEffectParam(aiItem);
-        break;
-    case HOLD_EFFECT_RESTORE_PCT_HP:
-        if (currentHP < maxHP / 2)
+        aiItem = gAiLogicData->items[battler][i];
+
+        if (aiItem != ITEM_NONE)
         {
-            itemHeal = maxHP / GetItemHoldEffectParam(aiItem);
-            if (itemHeal == 0)
-                itemHeal = 1;
+            switch (GetItemHoldEffect(aiItem))
+            {
+            case HOLD_EFFECT_RESTORE_HP:
+                if (currentHP < maxHP / 2)
+                    itemHeal = GetItemHoldEffectParam(aiItem);
+                break;
+            case HOLD_EFFECT_RESTORE_PCT_HP:
+                if (currentHP < maxHP / 2)
+                {
+                    itemHeal = maxHP / GetItemHoldEffectParam(aiItem);
+                    if (itemHeal == 0)
+                        itemHeal = 1;
+                }
+                break;
+            case HOLD_EFFECT_CONFUSE_FLAVOR:
+                if (currentHP < maxHP / CONFUSE_BERRY_HP_FRACTION)
+                {
+                    itemHeal = maxHP / GetItemHoldEffectParam(aiItem);
+                    if (itemHeal == 0)
+                        itemHeal = 1;
+                }
+                break;
+            default:
+                break;
+            }
         }
-        break;
-    case HOLD_EFFECT_CONFUSE_FLAVOR:
-        if (currentHP < maxHP / CONFUSE_BERRY_HP_FRACTION)
-        {
-            itemHeal = maxHP / GetItemHoldEffectParam(aiItem);
-            if (itemHeal == 0)
-                itemHeal = 1;
-        }
-        break;
-    default:
-        break;
+        if (itemHeal > 0)
+            break; // Stop looking for items if one can already heal (Multi)
     }
 
     return itemHeal;
@@ -1630,22 +1600,21 @@ static u32 GetSwitchinSingleUseItemHealing(enum BattlerId battler, enum BattlerI
 static u32 GetSwitchinHazardsDamage(enum BattlerId battler)
 {
     u8 tSpikesLayers;
-    enum HoldEffect heldItemEffect = gAiLogicData->holdEffects[battler];
     u32 maxHP = gBattleMons[battler].maxHP;
-    enum Ability ability = gAiLogicData->abilities[battler];
     u32 status = gBattleMons[battler].status1;
     u32 spikesDamage = 0, tSpikesDamage = 0, hazardDamage = 0;
     enum BattleSide side = GetBattlerSide(battler);
+    bool32 hasHeavyDutyBoots = Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_HEAVY_DUTY_BOOTS, gAiLogicData);
 
     // Check ways mon might avoid all hazards
-    if (ability != ABILITY_MAGIC_GUARD || (heldItemEffect == HOLD_EFFECT_HEAVY_DUTY_BOOTS &&
-        !((gFieldStatuses & STATUS_FIELD_MAGIC_ROOM) || ability == ABILITY_KLUTZ)))
+    if (!AI_BATTLER_HAS_TRAIT(battler, ABILITY_MAGIC_GUARD) || (hasHeavyDutyBoots &&
+        !((gFieldStatuses & STATUS_FIELD_MAGIC_ROOM) || AI_BATTLER_HAS_TRAIT(battler, ABILITY_KLUTZ))))
     {
         // Stealth Rock
-        if (IsHazardOnSide(side, HAZARDS_STEALTH_ROCK) && heldItemEffect != HOLD_EFFECT_HEAVY_DUTY_BOOTS)
+        if (IsHazardOnSide(side, HAZARDS_STEALTH_ROCK) && !hasHeavyDutyBoots)
             hazardDamage += GetStealthHazardDamage(TYPE_SIDE_HAZARD_POINTED_STONES, battler);
         // G-Max Steelsurge
-        if (IsHazardOnSide(side, HAZARDS_STEELSURGE) && heldItemEffect != HOLD_EFFECT_HEAVY_DUTY_BOOTS)
+        if (IsHazardOnSide(side, HAZARDS_STEELSURGE) && !hasHeavyDutyBoots)
             hazardDamage += GetStealthHazardDamage(TYPE_SIDE_HAZARD_SHARP_STEEL, battler);
         // Spikes
         if (IsHazardOnSide(side, HAZARDS_SPIKES) && AI_IsBattlerGrounded(battler))
@@ -1657,13 +1626,13 @@ static u32 GetSwitchinHazardsDamage(enum BattlerId battler)
         }
 
         if (IsHazardOnSide(side, HAZARDS_TOXIC_SPIKES) && (!IS_BATTLER_ANY_TYPE(battler, TYPE_POISON, TYPE_STEEL)
-            && ability != ABILITY_IMMUNITY && ability != ABILITY_POISON_HEAL && ability != ABILITY_COMATOSE
+            && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_IMMUNITY) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_POISON_HEAL) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_COMATOSE)
             && status == 0
             && !(gSideStatuses[GetBattlerSide(battler)] & SIDE_STATUS_SAFEGUARD)
             && !IsAbilityOnSide(battler, ABILITY_PASTEL_VEIL)
-            && !IsMistyTerrainAffected(battler, ability, gAiLogicData->holdEffects[battler], AI_GetSwitchinTerrain(battler))
-            && !IsAbilityStatusProtected(battler, ability)
-            && heldItemEffect != HOLD_EFFECT_CURE_PSN && heldItemEffect != HOLD_EFFECT_CURE_STATUS
+            && !IsMistyTerrainAffected(battler, AI_GetSwitchinTerrain(battler))
+            && !IsAbilityStatusProtected(battler)
+            && !Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_CURE_PSN, gAiLogicData) && !Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_CURE_STATUS, gAiLogicData)
             && AI_IsBattlerGrounded(battler)))
         {
             tSpikesLayers = gSideTimers[GetBattlerSide(battler)].toxicSpikesAmount;
@@ -1689,16 +1658,14 @@ static u32 GetSwitchinHazardsDamage(enum BattlerId battler)
 static s32 GetSwitchinWeatherImpact(enum BattlerId battler)
 {
     s32 weatherImpact = 0, maxHP = gBattleMons[battler].maxHP;
-    enum Ability ability = gAiLogicData->abilities[battler];
-    enum HoldEffect holdEffect = gAiLogicData->holdEffects[battler];
     u32 weather = AI_GetSwitchinWeather(battler);
 
     // Damage
-    if (holdEffect != HOLD_EFFECT_SAFETY_GOGGLES && ability != ABILITY_MAGIC_GUARD && ability != ABILITY_OVERCOAT)
+    if (!Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_SAFETY_GOGGLES, gAiLogicData) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_MAGIC_GUARD) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_OVERCOAT))
     {
         if ((weather  & B_WEATHER_HAIL)
          && !IS_BATTLER_OF_TYPE(battler, TYPE_ICE)
-         && ability != ABILITY_SNOW_CLOAK && ability != ABILITY_ICE_BODY)
+         && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_SNOW_CLOAK) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_ICE_BODY))
         {
             weatherImpact = maxHP / 16;
             if (weatherImpact == 0)
@@ -1706,15 +1673,15 @@ static s32 GetSwitchinWeatherImpact(enum BattlerId battler)
         }
         else if ((weather  & B_WEATHER_SANDSTORM)
             && !IS_BATTLER_ANY_TYPE(battler, TYPE_ROCK, TYPE_GROUND, TYPE_STEEL)
-            && ability != ABILITY_SAND_VEIL && ability != ABILITY_SAND_RUSH && ability != ABILITY_SAND_FORCE)
+            && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_SAND_VEIL) && AI_BATTLER_HAS_TRAIT(battler, ABILITY_SAND_RUSH) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_SAND_FORCE))
         {
             weatherImpact = maxHP / 16;
             if (weatherImpact == 0)
                 weatherImpact = 1;
         }
     }
-    if ((weather  & B_WEATHER_SUN) && holdEffect != HOLD_EFFECT_UTILITY_UMBRELLA
-     && (ability == ABILITY_SOLAR_POWER || ability == ABILITY_DRY_SKIN))
+    if ((weather  & B_WEATHER_SUN) && !Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_UTILITY_UMBRELLA, gAiLogicData)
+     && (AI_BATTLER_HAS_TRAIT(battler, ABILITY_SOLAR_POWER) || AI_BATTLER_HAS_TRAIT(battler, ABILITY_DRY_SKIN)))
     {
         weatherImpact = maxHP / 8;
         if (weatherImpact == 0)
@@ -1722,22 +1689,22 @@ static s32 GetSwitchinWeatherImpact(enum BattlerId battler)
     }
 
     // Healing
-    if (weather  & B_WEATHER_RAIN && holdEffect != HOLD_EFFECT_UTILITY_UMBRELLA)
+    if (weather  & B_WEATHER_RAIN && !Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_UTILITY_UMBRELLA, gAiLogicData))
     {
-        if (ability == ABILITY_DRY_SKIN)
+        if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_DRY_SKIN))
         {
             weatherImpact = -(maxHP / 8);
             if (weatherImpact == 0)
                 weatherImpact = -1;
         }
-        else if (ability == ABILITY_RAIN_DISH)
+        else if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_RAIN_DISH))
         {
             weatherImpact = -(maxHP / 16);
             if (weatherImpact == 0)
                 weatherImpact = -1;
         }
     }
-    if ((weather & (B_WEATHER_HAIL | B_WEATHER_SNOW)) && ability == ABILITY_ICE_BODY)
+    if ((weather & (B_WEATHER_HAIL | B_WEATHER_SNOW)) && AI_BATTLER_HAS_TRAIT(battler, ABILITY_ICE_BODY))
     {
         weatherImpact = -(maxHP / 16);
         if (weatherImpact == 0)
@@ -1751,19 +1718,17 @@ static s32 GetSwitchinWeatherImpact(enum BattlerId battler)
 static u32 GetSwitchinRecurringHealing(enum BattlerId battler)
 {
     u32 recurringHealing = 0, maxHP = gBattleMons[battler].maxHP;
-    enum Ability ability = gAiLogicData->abilities[battler];
-    enum HoldEffect holdEffect = gAiLogicData->holdEffects[battler];
 
     // Items
-    if (ability != ABILITY_KLUTZ)
+    if (!AI_BATTLER_HAS_TRAIT(battler, ABILITY_KLUTZ))
     {
-        if (holdEffect == HOLD_EFFECT_BLACK_SLUDGE && IS_BATTLER_OF_TYPE(battler, TYPE_POISON))
+        if (Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_BLACK_SLUDGE, gAiLogicData) && IS_BATTLER_OF_TYPE(battler, TYPE_POISON))
         {
             recurringHealing = maxHP / 16;
             if (recurringHealing == 0)
                 recurringHealing = 1;
         }
-        else if (holdEffect == HOLD_EFFECT_LEFTOVERS)
+        else if (Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_LEFTOVERS, gAiLogicData))
         {
             recurringHealing = maxHP / 16;
             if (recurringHealing == 0)
@@ -1772,7 +1737,7 @@ static u32 GetSwitchinRecurringHealing(enum BattlerId battler)
     } // Intentionally omitting Shell Bell for its inconsistency
 
     // Abilities
-    if (ability == ABILITY_POISON_HEAL && (gBattleMons[battler].status1 & STATUS1_POISON))
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_POISON_HEAL) && (gBattleMons[battler].status1 & STATUS1_POISON))
     {
         u32 healing = maxHP / 8;
         if (healing == 0)
@@ -1786,25 +1751,23 @@ static u32 GetSwitchinRecurringHealing(enum BattlerId battler)
 static u32 GetSwitchinRecurringDamage(enum BattlerId battler)
 {
     u32 passiveDamage = 0, maxHP = gBattleMons[battler].maxHP;
-    enum Ability ability = gAiLogicData->abilities[battler];
-    enum HoldEffect holdEffect = gAiLogicData->holdEffects[battler];
 
     // Items
-    if (ability != ABILITY_MAGIC_GUARD && ability != ABILITY_KLUTZ)
+    if (!AI_BATTLER_HAS_TRAIT(battler, ABILITY_MAGIC_GUARD) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_KLUTZ))
     {
-        if (holdEffect == HOLD_EFFECT_BLACK_SLUDGE && !IS_BATTLER_OF_TYPE(battler, TYPE_POISON))
+        if (Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_BLACK_SLUDGE, gAiLogicData) && !IS_BATTLER_OF_TYPE(battler, TYPE_POISON))
         {
             passiveDamage = maxHP / 8;
             if (passiveDamage == 0)
                 passiveDamage = 1;
         }
-        else if (holdEffect == HOLD_EFFECT_LIFE_ORB && ability != ABILITY_SHEER_FORCE)
+        else if (Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_LIFE_ORB, gAiLogicData) && !AI_BATTLER_HAS_TRAIT(battler,  ABILITY_SHEER_FORCE))
         {
             passiveDamage = maxHP / 10;
             if (passiveDamage == 0)
                 passiveDamage = 1;
         }
-        else if (holdEffect == HOLD_EFFECT_STICKY_BARB)
+        else if (Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_STICKY_BARB, gAiLogicData))
         {
             passiveDamage = maxHP / 8;
             if (passiveDamage == 0)
@@ -1819,12 +1782,11 @@ static u32 GetSwitchinStatusDamage(enum BattlerId battler)
 {
     u8 tSpikesLayers = gSideTimers[GetBattlerSide(battler)].toxicSpikesAmount;
     u32 status = gBattleMons[battler].status1;
-    enum Ability ability = gAiLogicData->abilities[battler];
     u32 maxHP = gBattleMons[battler].maxHP;
     u32 statusDamage = 0;
 
     // Status condition damage
-    if ((status != 0) && ability != ABILITY_MAGIC_GUARD)
+    if ((status != 0) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_MAGIC_GUARD))
     {
         if (status & STATUS1_BURN)
         {
@@ -1832,7 +1794,7 @@ static u32 GetSwitchinStatusDamage(enum BattlerId battler)
                 statusDamage = maxHP / 16;
             else
                 statusDamage = maxHP / 8;
-            if (ability == ABILITY_HEATPROOF)
+            if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_HEATPROOF))
                 statusDamage = statusDamage / 2;
             if (statusDamage == 0)
                 statusDamage = 1;
@@ -1846,13 +1808,13 @@ static u32 GetSwitchinStatusDamage(enum BattlerId battler)
             if (statusDamage == 0)
                 statusDamage = 1;
         }
-        else if ((status & STATUS1_POISON) && ability != ABILITY_POISON_HEAL)
+        else if ((status & STATUS1_POISON) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_POISON_HEAL))
         {
             statusDamage = maxHP / 8;
             if (statusDamage == 0)
                 statusDamage = 1;
         }
-        else if ((status & STATUS1_TOXIC_POISON) && ability != ABILITY_POISON_HEAL)
+        else if ((status & STATUS1_TOXIC_POISON) && !AI_BATTLER_HAS_TRAIT(battler, ABILITY_POISON_HEAL))
         {
             if ((status & STATUS1_TOXIC_COUNTER) != STATUS1_TOXIC_TURN(15)) // not 16 turns
                 gBattleMons[battler].status1 += STATUS1_TOXIC_TURN(1);
@@ -1907,12 +1869,9 @@ static u32 GetSwitchinHitsToKO(s32 damageTaken, enum BattlerId battler, const st
     u32 statusDamage = GetSwitchinStatusDamage(battler);
     u32 hitsToKO = 0;
     u16 maxHP = gBattleMons[battler].maxHP;
-    enum Item item = gAiLogicData->items[battler];
-    enum HoldEffect heldItemEffect = GetItemHoldEffect(item);
     u8 weatherDuration = gBattleStruct->weatherDuration;
     enum BattlerId opposingBattler = GetOppositeBattler(battler);
-    enum Ability opposingAbility = gAiLogicData->abilities[opposingBattler], ability = gAiLogicData->abilities[battler];
-    bool32 usedSingleUseHealingItem = FALSE, opponentCanBreakMold = IsMoldBreakerTypeAbility(opposingBattler, opposingAbility, MOVE_NONE);
+    bool32 usedSingleUseHealingItem = FALSE, opponentCanBreakMold = HasMoldBreakerTypeAbility(opposingBattler, MOVE_NONE);
     s32 currentHP = startingHP, singleUseItemHeal = 0;
     bool32 applyWishNow = healInfo->healEndOfTurn && healInfo->wishCounter == 1;
 
@@ -1935,7 +1894,7 @@ static u32 GetSwitchinHitsToKO(s32 damageTaken, enum BattlerId battler, const st
         currentHP = currentHP - damageTaken;
 
         // One shot prevention effects
-        if (damageTaken >= maxHP && startingHP == maxHP && (heldItemEffect == HOLD_EFFECT_FOCUS_SASH || (!opponentCanBreakMold && GetConfig(B_STURDY) >= GEN_5 && ability == ABILITY_STURDY)) && hitsToKO < 1)
+        if (damageTaken >= maxHP && startingHP == maxHP && (Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_FOCUS_SASH, gAiLogicData) || (!opponentCanBreakMold && GetConfig(B_STURDY) >= GEN_5 && AI_BATTLER_HAS_TRAIT(battler, ABILITY_STURDY))) && hitsToKO < 1)
             currentHP = 1;
 
         // If mon is still alive, apply weather impact first, as it might KO the mon before it can heal with its item (order is weather -> item -> status)
@@ -2111,7 +2070,7 @@ static s32 GetMaxPriorityDamagePlayerCouldDealToSwitchin(enum BattlerId battler,
         if (gBattleStruct->choicedMove[opposingBattler] != MOVE_NONE && GetMovePriority(gBattleStruct->choicedMove[opposingBattler]) < 1)
             break;
         playerMove = SMART_SWITCHING_OMNISCIENT ? gBattleMons[opposingBattler].moves[moveIndex] : playerMoves[moveIndex];
-        if (GetBattleMovePriority(opposingBattler, gAiLogicData->abilities[opposingBattler], playerMove) > 0
+        if (GetBattleMovePriority(opposingBattler, playerMove) > 0
             && playerMove != MOVE_NONE && !IsBattleMoveStatus(playerMove) && GetMoveEffect(playerMove) != EFFECT_FOCUS_PUNCH && gBattleMons[opposingBattler].pp[moveIndex] > 0)
         {
             damageTaken = AI_GetDamage(opposingBattler, battler, moveIndex, AI_SWITCHIN_DEFENDING, gAiLogicData);
@@ -2130,22 +2089,22 @@ static s32 GetMaxPriorityDamagePlayerCouldDealToSwitchin(enum BattlerId battler,
     return maxDamageTaken;
 }
 
-static bool32 AI_CanSwitchinAbilityTrapOpponent(enum Ability ability, enum BattlerId opposingBattler)
+static bool32 AI_CanSwitchinAbilityTrapOpponent(enum Ability ability, enum BattlerId opposingBattler, u32 species)
 {
     if (AI_CanBattlerEscape(opposingBattler))
         return FALSE;
     if (gBattleTypeFlags & BATTLE_TYPE_TRAINER && CountUsablePartyMons(opposingBattler) == 0)
         return FALSE;
-    else if (ability == ABILITY_SHADOW_TAG)
+    else if (ability == ABILITY_SHADOW_TAG || SpeciesHasInnate(species, ABILITY_SHADOW_TAG))
     {
-        if (B_SHADOW_TAG_ESCAPE >= GEN_4 && gAiLogicData->abilities[opposingBattler] == ABILITY_SHADOW_TAG)
+        if (B_SHADOW_TAG_ESCAPE >= GEN_4 && AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_SHADOW_TAG))
             return FALSE;
         else
             return TRUE;
     }
-    else if (ability == ABILITY_ARENA_TRAP && IsBattlerGrounded(opposingBattler, gAiLogicData->abilities[opposingBattler], gAiLogicData->holdEffects[opposingBattler]))
+    else if ((ability == ABILITY_ARENA_TRAP || SpeciesHasInnate(species, ABILITY_ARENA_TRAP)) && IsBattlerGrounded(opposingBattler))
         return TRUE;
-    else if (ability == ABILITY_MAGNET_PULL && IS_BATTLER_OF_TYPE(opposingBattler, TYPE_STEEL))
+    else if ((ability == ABILITY_MAGNET_PULL || SpeciesHasInnate(species, ABILITY_MAGNET_PULL)) && IS_BATTLER_OF_TYPE(opposingBattler, TYPE_STEEL))
         return TRUE;
     else
         return FALSE;
@@ -2164,9 +2123,9 @@ static inline bool32 IsFreeSwitch(enum SwitchType switchType, enum BattlerId bat
             return TRUE;
         if (gAiLogicData->ejectPackSwitch)
         {
-            enum Ability opposingAbility = gAiLogicData->abilities[opposingBattler];
             // If faster, not a free switch; likely lowered own stats
-            if (!movedSecond && opposingAbility != ABILITY_INTIMIDATE && opposingAbility != ABILITY_SUPERSWEET_SYRUP) // Intimidate triggers switches before turn starts
+            if (!movedSecond && !AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_INTIMIDATE)
+             && !AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_SUPERSWEET_SYRUP)) // Intimidate triggers switches before turn starts
                 return FALSE;
             // Otherwise, free switch
             return TRUE;
@@ -2264,13 +2223,14 @@ static u32 GetBestMonIntegrated(struct Pokemon *party, int lastId, enum BattlerI
         }
 
         // While not really invalid per se, not really wise to switch into this mon
-        if (gAiLogicData->abilities[battler] == ABILITY_TRUANT && IsTruantMonVulnerable(battler, opposingBattler))
+        if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_TRUANT) && IsTruantMonVulnerable(battler, opposingBattler))
             continue;
 
         // Get max number of hits for player to KO AI mon and type matchup for defensive switching
         hitsToKOAI = GetSwitchinHitsToKO(GetMaxDamagePlayerCouldDealToSwitchin(battler, opposingBattler, &bestPlayerMove), battler, healInfo, originalHp);
         hitsToKOAIPriority = GetSwitchinHitsToKO(GetMaxPriorityDamagePlayerCouldDealToSwitchin(battler, opposingBattler, &bestPlayerPriorityMove), battler, healInfo, originalHp);
         typeMatchup = GetBattlerTypeMatchup(opposingBattler, battler);
+
         canSwitchinWin1v1 = FALSE;
         bool32 anyMoveCanWin1v1 = FALSE;
 
@@ -2392,8 +2352,8 @@ static u32 GetBestMonIntegrated(struct Pokemon *party, int lastId, enum BattlerI
                 }
 
                 // If mon can trap
-                if ((AI_CanSwitchinAbilityTrapOpponent(gAiLogicData->abilities[battler], opposingBattler)
-                    || (AI_CanSwitchinAbilityTrapOpponent(gAiLogicData->abilities[opposingBattler], opposingBattler) && gAiLogicData->abilities[battler] == ABILITY_TRACE))
+                if ((AI_CanSwitchinAbilityTrapOpponent(gAiLogicData->abilities[battler], opposingBattler, gBattleMons[battler].species)
+                    || (AI_CanSwitchinAbilityTrapOpponent(gAiLogicData->abilities[opposingBattler], opposingBattler, gBattleMons[opposingBattler].species) && AI_BATTLER_HAS_TRAIT(battler, ABILITY_TRACE)))
                     && canSwitchinWin1v1)
                     trapperIds |= (1u << monIndex);
             }
@@ -2515,7 +2475,7 @@ static u32 GetBestMonVanilla(struct Pokemon *party, int lastId, enum BattlerId b
         InitializeSwitchinCandidate(battler, monIndex, &party[monIndex]);
 
         // While not really invalid per se, not really wise to switch into this mon
-        if (gAiLogicData->abilities[battler] == ABILITY_TRUANT && IsTruantMonVulnerable(battler, opposingBattler))
+        if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_TRUANT) && IsTruantMonVulnerable(battler, opposingBattler))
             continue;
 
         typeMatchup = GetBattlerTypeMatchup(opposingBattler, battler);
@@ -2743,128 +2703,146 @@ static void SetBattlerStatusForSwitchin(enum BattlerId battler)
 
 static void SetBattlerStatStagesForSwitchin(enum BattlerId battler, enum BattlerId opposingBattler, u32 fieldStatus)
 {
-    enum Ability aiAbility = gAiLogicData->abilities[battler];
-    enum HoldEffect aiHoldEffect = gAiLogicData->holdEffects[battler];
-    enum Item aiItem = gAiLogicData->items[battler];
+    enum Item aiItem;
     bool32 isStickyWebsAffected = (IsHazardOnSide(GetBattlerSide(battler), HAZARDS_STICKY_WEB)
-                                && IsBattlerAffectedByHazards(battler, aiHoldEffect, FALSE)
-                                && IsBattlerGrounded(battler, aiAbility, aiHoldEffect));
-
+                                && IsBattlerAffectedByHazards(battler, FALSE)
+                                && IsBattlerGrounded(battler));
     bool32 opponentStatDrop = FALSE;
+    bool32 itemUsed = FALSE;
 
+    enum Ability AIBattlerTraits[MAX_MON_TRAITS];
+    AI_STORE_BATTLER_TRAITS(battler);
+    
     // Ability stat changes
-    switch(aiAbility)
-    {
-    case ABILITY_INTREPID_SWORD:
+    if (SearchTraits(AIBattlerTraits, ABILITY_INTREPID_SWORD))
         gBattleMons[battler].statStages[STAT_ATK] += 1;
-        break;
-    case ABILITY_DAUNTLESS_SHIELD:
+    if (SearchTraits(AIBattlerTraits, ABILITY_DAUNTLESS_SHIELD))
         gBattleMons[battler].statStages[STAT_DEF] += 1;
-        break;
-    case ABILITY_DOWNLOAD:
+    if (SearchTraits(AIBattlerTraits, ABILITY_DOWNLOAD))
         gBattleMons[battler].statStages[GetDownloadStat(battler)] += 1;
-        break;
-    case ABILITY_INTIMIDATE:
+    if (SearchTraits(AIBattlerTraits, ABILITY_INTIMIDATE))
         if (CanLowerStat(battler, opposingBattler, gAiLogicData, STAT_ATK))
         {
-            if (gAiLogicData->abilities[opposingBattler] == ABILITY_CONTRARY)
+            if (AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_CONTRARY))
             {
                 gBattleMons[opposingBattler].statStages[STAT_ATK] += 1;
             }
-            else
-            {
-                opponentStatDrop = TRUE;
-                gBattleMons[opposingBattler].statStages[STAT_ATK] -= 1;
-                if (gAiLogicData->abilities[opposingBattler] == ABILITY_DEFIANT)
-                    gBattleMons[opposingBattler].statStages[STAT_ATK] += 2;
-                if (gAiLogicData->abilities[opposingBattler] == ABILITY_COMPETITIVE)
-                    gBattleMons[opposingBattler].statStages[STAT_SPATK] += 2;
-            }
+            opponentStatDrop = TRUE;
+            gBattleMons[opposingBattler].statStages[STAT_ATK] -= 1;
+            if (AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_DEFIANT))
+                gBattleMons[opposingBattler].statStages[STAT_ATK] += 2;
+            if (AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_COMPETITIVE))
+                gBattleMons[opposingBattler].statStages[STAT_SPATK] += 2;
         }
-        break;
-    case ABILITY_SUPERSWEET_SYRUP:
+    if (SearchTraits(AIBattlerTraits, ABILITY_SUPERSWEET_SYRUP))
         if (CanLowerStat(battler, opposingBattler, gAiLogicData, STAT_EVASION))
         {
-            if (gAiLogicData->abilities[opposingBattler] == ABILITY_CONTRARY)
+            if (AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_CONTRARY))
             {
                 gBattleMons[opposingBattler].statStages[STAT_EVASION] += 1;
             }
-            else
-            {
-                opponentStatDrop = TRUE;
-                gBattleMons[opposingBattler].statStages[STAT_EVASION] -= 1;
-                if (gAiLogicData->abilities[opposingBattler] == ABILITY_DEFIANT)
-                    gBattleMons[opposingBattler].statStages[STAT_ATK] += 2;
-                if (gAiLogicData->abilities[opposingBattler] == ABILITY_COMPETITIVE)
-                    gBattleMons[opposingBattler].statStages[STAT_SPATK] += 2;
-            }
+            opponentStatDrop = TRUE;
+            gBattleMons[opposingBattler].statStages[STAT_EVASION] -= 1;
+            if (AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_DEFIANT))
+                gBattleMons[opposingBattler].statStages[STAT_ATK] += 2;
+            if (AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_COMPETITIVE))
+                gBattleMons[opposingBattler].statStages[STAT_SPATK] += 2;
         }
-        break;
-    case ABILITY_WIND_RIDER:
+    if (SearchTraits(AIBattlerTraits, ABILITY_WIND_RIDER))
         if (gSideStatuses[GetBattlerSide(battler)] & SIDE_STATUS_TAILWIND)
             gBattleMons[battler].statStages[STAT_ATK] += 1;
-        break;
-    case ABILITY_DEFIANT:
+    if (SearchTraits(AIBattlerTraits, ABILITY_DEFIANT))
         if (isStickyWebsAffected)
             gBattleMons[battler].statStages[STAT_ATK] += 2;
-        break;
-    case ABILITY_COMPETITIVE:
+    if (SearchTraits(AIBattlerTraits, ABILITY_COMPETITIVE))
         if (isStickyWebsAffected)
             gBattleMons[battler].statStages[STAT_SPATK] += 2;
-        break;
-    case ABILITY_CONTRARY:
+    if (SearchTraits(AIBattlerTraits, ABILITY_CONTRARY))
         if (isStickyWebsAffected)
             gBattleMons[battler].statStages[STAT_SPEED] += 1;
-    default:
-        break;
-    }
 
-    // Item stat changes
-    switch(aiHoldEffect)
+
+    // Loop since only one consumable can be used at a time (Multi)
+    for (u32 i = 0; i < MAX_MON_ITEMS; i++)
     {
-    case HOLD_EFFECT_TERRAIN_SEED:
-    {
-        struct TerrainInfo battleTerrain = gBattleTerrainInfo[gFieldTimers.terrain];
-        if (gFieldTimers.terrain != B_TERRAIN_NONE && GetItemHoldEffectParam(aiItem) == battleTerrain.seedHoldEffect)
-            gBattleMons[battler].statStages[battleTerrain.seedStat] += 1;
-        break;
+        aiItem = gBattleMons[battler].items[i];
+
+        if (aiItem != ITEM_NONE)
+        {
+            // Item stat changes
+            switch(GetItemHoldEffect(aiItem))
+            {
+                case HOLD_EFFECT_TERRAIN_SEED:
+                {
+                    struct TerrainInfo battleTerrain = gBattleTerrainInfo[gFieldTimers.terrain];
+                    if (gFieldTimers.terrain != B_TERRAIN_NONE && GetItemHoldEffectParam(aiItem) == battleTerrain.seedHoldEffect)
+                        gBattleMons[battler].statStages[battleTerrain.seedStat] += 1;
+                    break;
+                }
+                case HOLD_EFFECT_ATTACK_UP:
+                    if (HasEnoughHpToEatBerry(battler, GetItemHoldEffectParam(aiItem), aiItem))
+                    {
+                        gBattleMons[battler].statStages[STAT_ATK] += 1;
+                        itemUsed = TRUE;
+                    }
+                    break;
+                case HOLD_EFFECT_DEFENSE_UP:
+                    if (HasEnoughHpToEatBerry(battler, GetItemHoldEffectParam(aiItem), aiItem))
+                    {
+                        gBattleMons[battler].statStages[STAT_DEF] += 1;
+                        itemUsed = TRUE;
+                    }
+                    break;
+                case HOLD_EFFECT_SPEED_UP:
+                    if (HasEnoughHpToEatBerry(battler, GetItemHoldEffectParam(aiItem), aiItem))
+                    {
+                        gBattleMons[battler].statStages[STAT_SPEED] += 1;
+                        itemUsed = TRUE;
+                    }
+                    break;
+                case HOLD_EFFECT_SP_ATTACK_UP:
+                    if (HasEnoughHpToEatBerry(battler, GetItemHoldEffectParam(aiItem), aiItem))
+                    {
+                        gBattleMons[battler].statStages[STAT_SPATK] += 1;
+                        itemUsed = TRUE;
+                    }
+                    break;
+                case HOLD_EFFECT_SP_DEFENSE_UP:
+                    if (HasEnoughHpToEatBerry(battler, GetItemHoldEffectParam(aiItem), aiItem))
+                    {
+                        gBattleMons[battler].statStages[STAT_SPDEF] += 1;
+                        itemUsed = TRUE;
+                    }
+                    break;
+                case HOLD_EFFECT_ROOM_SERVICE:
+                    if (gFieldStatuses & STATUS_FIELD_TRICK_ROOM)
+                    {
+                        gBattleMons[battler].statStages[STAT_SPEED] -= 1;
+                        itemUsed = TRUE;
+                    }
+                    break;
+                case HOLD_EFFECT_MIRROR_HERB:
+                    if (opponentStatDrop && AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_DEFIANT))
+                        {
+                            gBattleMons[battler].statStages[STAT_ATK] += 2;
+                            itemUsed = TRUE;
+                        }
+                    if (opponentStatDrop && AI_BATTLER_HAS_TRAIT(opposingBattler, ABILITY_COMPETITIVE))
+                        {
+                            gBattleMons[battler].statStages[STAT_SPATK] += 2;
+                            itemUsed = TRUE;
+                        }
+                    break;
+                default:
+                    break;
+            }
+            if (itemUsed)
+                break;
+        }
     }
-    case HOLD_EFFECT_ATTACK_UP:
-        if (HasEnoughHpToEatBerry(battler, aiAbility, GetItemHoldEffectParam(aiItem), aiItem))
-            gBattleMons[battler].statStages[STAT_ATK] += 1;
-        break;
-    case HOLD_EFFECT_DEFENSE_UP:
-        if (HasEnoughHpToEatBerry(battler, aiAbility, GetItemHoldEffectParam(aiItem), aiItem))
-            gBattleMons[battler].statStages[STAT_DEF] += 1;
-        break;
-    case HOLD_EFFECT_SPEED_UP:
-        if (HasEnoughHpToEatBerry(battler, aiAbility, GetItemHoldEffectParam(aiItem), aiItem))
-            gBattleMons[battler].statStages[STAT_SPEED] += 1;
-        break;
-    case HOLD_EFFECT_SP_ATTACK_UP:
-        if (HasEnoughHpToEatBerry(battler, aiAbility, GetItemHoldEffectParam(aiItem), aiItem))
-            gBattleMons[battler].statStages[STAT_SPATK] += 1;
-        break;
-    case HOLD_EFFECT_SP_DEFENSE_UP:
-        if (HasEnoughHpToEatBerry(battler, aiAbility, GetItemHoldEffectParam(aiItem), aiItem))
-            gBattleMons[battler].statStages[STAT_SPDEF] += 1;
-        break;
-    case HOLD_EFFECT_ROOM_SERVICE:
-        if (gFieldStatuses & STATUS_FIELD_TRICK_ROOM)
+        // Hazard stat changes
+        if (isStickyWebsAffected && !BattlerHasHoldItemEffect(battler, HOLD_EFFECT_WHITE_HERB, TRUE))
             gBattleMons[battler].statStages[STAT_SPEED] -= 1;
-    case HOLD_EFFECT_MIRROR_HERB:
-        if (opponentStatDrop && gAiLogicData->abilities[opposingBattler] == ABILITY_DEFIANT)
-            gBattleMons[battler].statStages[STAT_ATK] += 2;
-        if (opponentStatDrop && gAiLogicData->abilities[opposingBattler] == ABILITY_COMPETITIVE)
-            gBattleMons[battler].statStages[STAT_SPATK] += 2;
-        break;
-    default:
-        break;
-    }
-
-    // Hazard stat changes
-    if (isStickyWebsAffected && aiHoldEffect != HOLD_EFFECT_WHITE_HERB)
-        gBattleMons[battler].statStages[STAT_SPEED] -= 1;
 }
 
 static void SetBattlerHPChangeForSwitch(enum BattlerId battler, enum BattlerId opposingBattler)
@@ -2886,36 +2864,23 @@ static void SetBattlerHPChangeForSwitch(enum BattlerId battler, enum BattlerId o
 // Set potential field effect from ability for switch in
 static void SetBattlerVolatilesForSwitchin(enum BattlerId battler, u32 weather, u32 fieldStatus)
 {
-    switch (gAiLogicData->abilities[battler])
-    {
-    case ABILITY_VESSEL_OF_RUIN:
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_VESSEL_OF_RUIN))
         gBattleMons[battler].volatiles.vesselOfRuin = TRUE;
-        break;
-    case ABILITY_SWORD_OF_RUIN:
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_SWORD_OF_RUIN))
         gBattleMons[battler].volatiles.swordOfRuin = TRUE;
-        break;
-    case ABILITY_TABLETS_OF_RUIN:
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_TABLETS_OF_RUIN))
         gBattleMons[battler].volatiles.tabletsOfRuin = TRUE;
-        break;
-    case ABILITY_BEADS_OF_RUIN:
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_BEADS_OF_RUIN))
         gBattleMons[battler].volatiles.beadsOfRuin = TRUE;
-        break;
-    case ABILITY_QUARK_DRIVE:
-        if (gFieldTimers.terrain == B_TERRAIN_ELECTRIC || gAiLogicData->holdEffects[battler] == HOLD_EFFECT_BOOSTER_ENERGY)
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_QUARK_DRIVE))
+        if ((gFieldTimers.terrain == B_TERRAIN_ELECTRIC) || Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_BOOSTER_ENERGY, gAiLogicData))
             gBattleMons[battler].volatiles.boosterEnergyActivated = TRUE;
-        break;
-    case ABILITY_PROTOSYNTHESIS:
-        if ((weather & B_WEATHER_SUN) || gAiLogicData->holdEffects[battler] == HOLD_EFFECT_BOOSTER_ENERGY)
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_PROTOSYNTHESIS))
+        if ((weather & B_WEATHER_SUN) || Ai_BattlerHasHoldEffect(battler, HOLD_EFFECT_BOOSTER_ENERGY, gAiLogicData))
             gBattleMons[battler].volatiles.boosterEnergyActivated = TRUE;
-        break;
-    case ABILITY_WIND_POWER:
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_WIND_POWER))
         if (gSideStatuses[GetBattlerSide(battler)] & SIDE_STATUS_TAILWIND)
             gBattleMons[battler].volatiles.chargeTimer = 2;
-        break;
-    case ABILITY_SUPREME_OVERLORD:
+    if (AI_BATTLER_HAS_TRAIT(battler, ABILITY_SUPREME_OVERLORD))
         gBattleMons[battler].volatiles.supremeOverlordCounter = min(5, gBattleStruct->faintCounter[GetBattlerTrainer(battler)]);
-        break;
-    default:
-        break;
-    }
 }

@@ -44,6 +44,7 @@ enum MonData {
     MON_DATA_NICKNAME10,
     MON_DATA_SPECIES,
     MON_DATA_HELD_ITEM,
+    MON_DATA_HELD_ITEM_TWO,
     MON_DATA_MOVE1,
     MON_DATA_MOVE2,
     MON_DATA_MOVE3,
@@ -125,6 +126,9 @@ enum MonData {
     MON_DATA_GIGANTAMAX_FACTOR,
     MON_DATA_TERA_TYPE,
     MON_DATA_EVOLUTION_TRACKER,
+    MON_DATA_INNATE1,
+    MON_DATA_INNATE2,
+    MON_DATA_INNATE3,
 };
 
 #define BLOCK_AI_DYNAMAX 15 // Used as dynamax level value by the AI to indicate this mon shouldn't dynamax
@@ -134,15 +138,14 @@ struct PokemonSubstruct0
     enum Species species:11; // 2047 species.
     enum Type teraType:5; // 30 types.
     enum Item heldItem:10; // 1023 items.
-    u16 unused_02:6;
+    u16 pokeball:6; // 63 balls.
     u32 experience:21;
-    u32 nickname11:8; // 11th character of nickname.
-    u32 unused_04:3;
+    enum Item heldItem2:10; // 1023 items.
+    u32 unused_04:1;
     u8 ppBonuses;
     u8 friendship;
-    u16 pokeball:6; // 63 balls.
+    u16 nickname11:8; // 11th character of nickname.
     u16 nickname12:8; // 12th character of nickname.
-    u16 unused_0A:2;
 };
 
 struct PokemonSubstruct1
@@ -361,7 +364,7 @@ struct BattlePokemon
     u8 level;
     u8 friendship;
     u16 maxHP;
-    enum Item item;
+    enum Item items[MAX_MON_ITEMS_INTERNAL]; //Set to at least 2 for this standalone mod branch
     u8 nickname[POKEMON_NAME_LENGTH + 1];
     u8 ppBonuses;
     u8 otName[PLAYER_NAME_LENGTH + 1];
@@ -373,6 +376,8 @@ struct BattlePokemon
     u8 metLevel:7;
     u8 isShiny:1;
     u8 affectionHearts;
+    enum Ability innates[MAX_MON_INNATES_INTERNAL];
+    enum Item item; //Only to allow vanilla tests to pass without errors
 };
 
 struct EvolutionParam
@@ -419,6 +424,7 @@ struct SpeciesInfo /*0xC4*/
     enum EggGroup eggGroups[EGG_GROUPS_PER_MON];
     enum Ability abilities[NUM_ABILITY_SLOTS]; // 3 abilities, no longer u8 because we have over 255 abilities now.
     u8 safariZoneFleeRate;
+    enum Ability innates[MAX_MON_INNATES_INTERNAL];
 
     // Pokédex data
     u8 categoryName[13];
@@ -550,7 +556,7 @@ struct PokemonTemplate
     u8 doNotUseDefaultBall:1;
     u8 doNotUseDefaultAbility:1;
     u8 doNotUseDefaultTeraType:1;
-    u8 padding:3;
+    u8 padding:1;
 };
 
 struct EggData
@@ -660,8 +666,8 @@ struct FormChangeContext
     enum Species currentSpecies;
     enum Item partyItemUsed;
     u16 multichoiceSelection;
-    enum Item heldItem;
-    enum Ability ability;
+    enum Item heldItems[MAX_MON_ITEMS_INTERNAL];
+    enum Ability traits[MAX_MON_TRAITS];
     u16 learnedMove;
     u32 status;
     enum Move moves[MAX_MON_MOVES];
@@ -901,7 +907,7 @@ s32 GetBattlerMultiplayerId(u16 id);
 u8 GetTrainerEncounterMusicId(u16 trainerOpponentId);
 u16 ModifyStatByNature(u8 nature, u16 stat, enum Stat statIndex);
 void AdjustFriendship(struct Pokemon *mon, u8 event);
-s32 CalculateFriendshipBonuses(struct Pokemon *mon, s32 modifier, enum HoldEffect itemHoldEffect);
+s32 CalculateFriendshipBonuses(struct Pokemon *mon, s32 modifier);
 void MonGainEVs(struct Pokemon *mon, enum Species defeatedSpecies);
 u16 GetMonEVCount(struct Pokemon *mon);
 bool8 TryIncrementMonLevel(struct Pokemon *mon);
@@ -986,6 +992,17 @@ void ChangePokemonNicknameWithCallback(void (*callback)(void));
 bool32 HasShedinjaHPHandling(enum Species species);
 void ResolveEVs(const u16 *evsTemplate, u8 *evs, bool32 ignoreTotalEvCheck);
 void CreateMonFromTemplate(struct Pokemon *mon, const struct PokemonTemplate *monTemplate);
+// Multi Items
+u32 MonHasItem(struct Pokemon *mon, enum Item item);
+u32 MonHasItemHoldEffect(struct Pokemon *mon, enum HoldEffect holdEffect);
+u32 BoxMonHasItem(struct BoxPokemon *mon, enum Item item);
+u32 BoxMonHasItemHoldEffect(struct BoxPokemon *mon, enum HoldEffect holdEffect);
+u32 SwitchInCandidateHeldItemWithEffect(struct BattlePokemon switchinCandidate, enum HoldEffect holdEffect);
+
+u32 SpeciesHasInnate(u32 species, enum Ability ability);
+enum Ability GetSpeciesInnate(u32 species, u32 traitNum);
+bool32 BoxMonHasInnate(struct BoxPokemon* boxmon, enum Ability ability);
+bool32 MonHasTrait(struct Pokemon* mon, enum Ability ability);
 
 static inline u32 OWE_GetMovementTypeFromSpecies(enum Species speciesId)
 {
@@ -1035,5 +1052,4 @@ static inline enum ReturnToIdleOWE OWE_GetReturnToIdleFromSpecies(enum Species s
     enum OverworldWildEncounterBehaviors behavior = gSpeciesInfo[speciesId].overworldEncounterBehavior;
     return gOWESpeciesBehavior[behavior].returnToIdle;
 }
-
 #endif // GUARD_POKEMON_H

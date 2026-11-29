@@ -147,7 +147,7 @@ void InitDaycareMailRecordMixing(struct DayCare *daycare, struct RecordMixingDay
         if (GetBoxMonData(&daycare->mons[i].mon, MON_DATA_SPECIES) != SPECIES_NONE)
         {
             numDaycareMons++;
-            if (GetBoxMonData(&daycare->mons[i].mon, MON_DATA_HELD_ITEM) == ITEM_NONE)
+            if (GetBoxMonData(&daycare->mons[i].mon, MON_DATA_HELD_ITEM) == ITEM_NONE) // Mail is first slot only
                 mixMail->cantHoldItem[i] = FALSE;
             else
                 mixMail->cantHoldItem[i] = TRUE;
@@ -186,7 +186,7 @@ static void TransferEggMovesFromBoxmonToBoxmon(struct BoxPokemon *receiver, stru
     if (GetConfig(EGG_MOVE_TRANSFER) == GEN_8 && GET_BASE_SPECIES_ID(receiverSpecies) != GET_BASE_SPECIES_ID(giverSpecies))
         return;
 
-    if (GetConfig(EGG_MOVE_TRANSFER) >= GEN_9 && GetBoxMonData(receiver, MON_DATA_HELD_ITEM) != ITEM_MIRROR_HERB)
+    if (GetConfig(EGG_MOVE_TRANSFER) >= GEN_9 && !BoxMonHasItem(receiver, ITEM_MIRROR_HERB))
         return;
 
     enum Species eggSpecies = GetEggSpecies(receiverSpecies);
@@ -537,7 +537,7 @@ static u32 GetEligibleParentToPassNatureVanilla(struct DayCare *daycare)
     if (dittoCount == DAYCARE_MON_COUNT)
         slot = RandomPercentage(RNG_DAYCARE_PICK_NATURE_PARENT, 50);
 
-    if (GetBoxMonData(&daycare->mons[slot].mon, MON_DATA_HELD_ITEM) != ITEM_EVERSTONE)
+    if (!BoxMonHasItemHoldEffect(&daycare->mons[slot].mon, HOLD_EFFECT_PREVENT_EVOLVE))
         return DAYCARE_MON_COUNT;
 
     if (RandomPercentage(RNG_DAYCARE_NATURE_INHERITANCE, 50))
@@ -550,7 +550,7 @@ static u32 GetEligibleParentToPassNatureGen4(struct DayCare *daycare)
 {
     for (u32 i = 0; i < DAYCARE_MON_COUNT; i++)
     {
-        if (GetItemHoldEffect(GetBoxMonData(&daycare->mons[i].mon, MON_DATA_HELD_ITEM)) == HOLD_EFFECT_PREVENT_EVOLVE)
+        if (BoxMonHasItemHoldEffect(&daycare->mons[i].mon, HOLD_EFFECT_PREVENT_EVOLVE))
         {
             if (RandomPercentage(RNG_DAYCARE_NATURE_INHERITANCE, 50))
                 return i;
@@ -566,7 +566,7 @@ static u32 GetEligibleParentToPassNatureGen5(struct DayCare *daycare)
 
     for (u32 i = 0; i < DAYCARE_MON_COUNT; i++)
     {
-        if (GetItemHoldEffect(GetBoxMonData(&daycare->mons[i].mon, MON_DATA_HELD_ITEM)) != HOLD_EFFECT_PREVENT_EVOLVE)
+        if (!BoxMonHasItemHoldEffect(&daycare->mons[i].mon, HOLD_EFFECT_PREVENT_EVOLVE))
             continue;
 
         slot = i;
@@ -614,12 +614,16 @@ void TriggerPendingDaycareEgg(void)
 
 void InheritIVs(struct Pokemon *egg, struct DayCare *daycare)
 {
-    u32 i, iv, slot;
+    u32 i, j, iv, slot;
     enum Stat powerStat;
     u32 start = 0;
     u32 powerItemCount = 0;
     u8 selectedIvs[5] = {0};
     u8 availableIVs[NUM_STATS];
+    u8 parentItemSlot[2];
+
+    for ( j = 0; j < MAX_MON_ITEMS; j++)
+        parentItemSlot[j] = MAX_MON_ITEMS;
 
     u32 randParents = RandomUniform(RNG_DAYCARE_PICK_IVS_PARENT, 0, 31); // 2^5 1 parent/bit for each selected stat, -1 because 0 is included
     u32 randIv = RandomUniform(RNG_DAYCARE_INHERITED_STATS, 0, 719); // 6! is the maximum number of stat combination, -1 because 0 is included
@@ -630,16 +634,24 @@ void InheritIVs(struct Pokemon *egg, struct DayCare *daycare)
     }
 
     u32 howManyIVs = 3;
+
     for (i = 0; i < DAYCARE_MON_COUNT; i++)
     {
-        enum Item item = GetBoxMonData(&daycare->mons[i].mon, MON_DATA_HELD_ITEM);
-        if (item == ITEM_DESTINY_KNOT)
-            howManyIVs = 5;
-        if (GetItemHoldEffect(item) == HOLD_EFFECT_POWER_ITEM)
+        for ( j = 0; j < MAX_MON_ITEMS; j++)
         {
-            slot = i;
-            powerStat = GetItemSecondaryId(item);
-            powerItemCount++;
+            enum Item item = GetBoxMonData(&daycare->mons[i].mon, MON_DATA_HELD_ITEM + j);
+            if (item == ITEM_DESTINY_KNOT)
+                howManyIVs = 5;
+            if (GetItemHoldEffect(item) == HOLD_EFFECT_POWER_ITEM)
+            {
+                if (parentItemSlot[i] == MAX_MON_ITEMS) // Only record first Power Item per parent
+                {
+                    parentItemSlot[i] = j;
+                    slot = i;
+                    powerStat = GetItemSecondaryId(item);
+                    powerItemCount++;
+                }
+            }
         }
     }
     if (powerItemCount > 0)
@@ -648,7 +660,7 @@ void InheritIVs(struct Pokemon *egg, struct DayCare *daycare)
         {
             slot = randParents & 1;
             randParents >>= 1;
-            powerStat = GetItemSecondaryId(GetBoxMonData(&daycare->mons[slot].mon, MON_DATA_HELD_ITEM));
+            powerStat = GetItemSecondaryId(GetBoxMonData(&daycare->mons[slot].mon, MON_DATA_HELD_ITEM + parentItemSlot[slot]));
         }
         iv = GetBoxMonData(&daycare->mons[slot].mon, MON_DATA_HP_IV + powerStat);
         SetMonData(egg, MON_DATA_HP_IV + powerStat, &iv);
@@ -898,13 +910,10 @@ void RejectEggFromDayCare(void)
 static void AlterEggSpeciesWithIncenseItem(enum Species *species, struct DayCare *daycare)
 {
     u32 i;
-    enum Item motherItem, fatherItem;
-    motherItem = GetBoxMonData(&daycare->mons[0].mon, MON_DATA_HELD_ITEM);
-    fatherItem = GetBoxMonData(&daycare->mons[1].mon, MON_DATA_HELD_ITEM);
 
     for (i = 0; i < ARRAY_COUNT(sIncenseBabyTable); i++)
     {
-        if (sIncenseBabyTable[i].babySpecies == *species && motherItem != sIncenseBabyTable[i].item && fatherItem != sIncenseBabyTable[i].item)
+        if (sIncenseBabyTable[i].babySpecies == *species && !BoxMonHasItem(&daycare->mons[0].mon, sIncenseBabyTable[i].item) && BoxMonHasItem(&daycare->mons[1].mon, sIncenseBabyTable[i].item))
         {
             *species = sIncenseBabyTable[i].currSpecies;
             break;
@@ -940,8 +949,8 @@ static enum Species DetermineEggSpeciesAndParentSlots(struct DayCare *daycare, u
 
     motherEggSpecies = GetEggSpecies(species[parentSlots[0]]);
     fatherEggSpecies = GetEggSpecies(species[parentSlots[1]]);
-    hasMotherEverstone = GetItemHoldEffect(GetBoxMonData(&daycare->mons[parentSlots[0]].mon, MON_DATA_HELD_ITEM)) == HOLD_EFFECT_PREVENT_EVOLVE;
-    hasFatherEverstone = GetItemHoldEffect(GetBoxMonData(&daycare->mons[parentSlots[1]].mon, MON_DATA_HELD_ITEM)) == HOLD_EFFECT_PREVENT_EVOLVE;
+    hasMotherEverstone = BoxMonHasItemHoldEffect(&daycare->mons[parentSlots[0]].mon, HOLD_EFFECT_PREVENT_EVOLVE);
+    hasFatherEverstone = BoxMonHasItemHoldEffect(&daycare->mons[parentSlots[1]].mon, HOLD_EFFECT_PREVENT_EVOLVE);
     motherIsForeign = IsSpeciesForeignRegionalForm(motherEggSpecies, currentRegion);
     fatherIsForeign = IsSpeciesForeignRegionalForm(fatherEggSpecies, currentRegion);
 
