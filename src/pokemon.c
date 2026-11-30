@@ -5301,7 +5301,7 @@ const u16 *GetMonSpritePalFromSpeciesIsEggInternal(enum Species species, bool32 
             return gSpeciesInfo[SPECIES_NONE].palette;
     }
 }
-const u16 *GetMonSpritePalFromSpeciesAndPersonalityIsEgg(u16 species, bool32 isShiny, u32 personality, bool32 isEgg)
+const u16 *GetMonSpritePalFromSpeciesAndPersonalityIsEgg(enum Species species, bool32 isShiny, u32 personality, bool32 isEgg)
 {
     const u16 *base = GetMonSpritePalFromSpeciesIsEggInternal(species, isShiny, IsPersonalityFemale(species, personality), isEgg);
     static u16 sVariantPal[16];
@@ -5310,7 +5310,7 @@ const u16 *GetMonSpritePalFromSpeciesAndPersonalityIsEgg(u16 species, bool32 isS
     return sVariantPal;
 }
 
-const u16 *GetMonSpritePalFromSpeciesIsEgg(u16 species, bool32 isShiny, bool32 isFemale, bool32 isEgg)
+const u16 *GetMonSpritePalFromSpeciesIsEgg(enum Species species, bool32 isShiny, bool32 isFemale, bool32 isEgg)
 {
     const u16 *base = GetMonSpritePalFromSpeciesIsEggInternal(species, isShiny, isFemale, isEgg);
     static u16 sVariantPal[16];

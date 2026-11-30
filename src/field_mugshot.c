@@ -122,7 +122,7 @@ void _CreateFieldMugshot(u32 id, u32 emote)
     struct SpriteTemplate temp = sFieldMugshot_SpriteTemplate;
     struct CompressedSpriteSheet sheet = { .size=0x1000, .tag=slot+TAG_MUGSHOT };
     struct SpritePalette pal = { .tag = sheet.tag };
-    bool32 flash = GetFlashLevel() > 0 || InBattlePyramid_();
+    bool32 flash = GetFlashLevel() > 0 || InBattlePyramid();
 
     if (flash)
     {
