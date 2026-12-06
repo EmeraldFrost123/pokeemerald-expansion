@@ -1398,9 +1398,9 @@ void LoadBallGfx(enum PokeBall ballId, bool8 inBattle)
     if (GetSpriteTileStartByTag(gPokeBalls[ballId].pic.tag) == 0xFFFF)
     {
         LoadCompressedSpriteSheetUsingHeap(&gPokeBalls[ballId].pic);
-        LoadSpritePalette(&gPokeBalls[ballId].palette);
+       
         if (inBattle)
-            TimeMixBattleSpritePalette(OBJ_PLTT_ID(LoadSpritePalette(&gBallSpritePalettes[ballId])));
+            TimeMixBattleSpritePalette(OBJ_PLTT_ID(LoadSpritePalette(&gPokeBalls[ballId].palette)));
     }
 
     switch (ballId)
