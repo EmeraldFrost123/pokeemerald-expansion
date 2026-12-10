@@ -424,7 +424,7 @@ struct SpeciesInfo /*0xC4*/
     enum EggGroup eggGroups[EGG_GROUPS_PER_MON];
     enum Ability abilities[NUM_ABILITY_SLOTS]; // 3 abilities, no longer u8 because we have over 255 abilities now.
     u8 safariZoneFleeRate;
-    enum Ability innates[MAX_MON_INNATES_INTERNAL];
+    enum Ability innates[MAX_MON_INNATE_SETS][MAX_MON_INNATES_INTERNAL]; // Innate set, then ability slot.
 
     // Pokédex data
     u8 categoryName[13];
@@ -1000,7 +1000,8 @@ u32 BoxMonHasItemHoldEffect(struct BoxPokemon *mon, enum HoldEffect holdEffect);
 u32 SwitchInCandidateHeldItemWithEffect(struct BattlePokemon switchinCandidate, enum HoldEffect holdEffect);
 
 u32 SpeciesHasInnate(u32 species, enum Ability ability);
-enum Ability GetSpeciesInnate(u32 species, u32 traitNum);
+u32 SpeciesHasInnateForPersonality(u32 species, u32 personality, enum Ability ability);
+enum Ability GetSpeciesInnate(u32 species, u32 personality, u32 traitNum);
 bool32 BoxMonHasInnate(struct BoxPokemon* boxmon, enum Ability ability);
 bool32 MonHasTrait(struct Pokemon* mon, enum Ability ability);
 

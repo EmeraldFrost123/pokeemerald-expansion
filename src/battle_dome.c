@@ -113,7 +113,7 @@ static void CalcDomeMonStats(const struct TrainerMon *fmon, int level, u8 ivs, i
 static void CreateDomeOpponentMons(u16);
 static int SelectOpponentMons_Good(u16, bool8);
 static int SelectOpponentMons_Bad(u16, bool8);
-static int GetTypeEffectivenessPoints(enum Move, enum Species, int);
+static int GetTypeEffectivenessPoints(enum Move, enum Species, u32, int);
 static int SelectOpponentMonsFromParty(int *, bool8);
 static void Task_ShowTourneyInfoCard(u8);
 static void Task_HandleInfoCardInput(u8);
@@ -2271,12 +2271,14 @@ static int SelectOpponentMons_Good(u16 tournamentTrainerId, bool8 allowRandom)
                 if (DOME_TRAINERS[tournamentTrainerId].trainerId == TRAINER_FRONTIER_BRAIN)
                 {
                     partyMovePoints[i] += GetTypeEffectivenessPoints(GetFrontierBrainMonMove(i, moveIndex),
-                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES), EFFECTIVENESS_MODE_GOOD);
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES),
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_PERSONALITY), EFFECTIVENESS_MODE_GOOD);
                 }
                 else
                 {
                     partyMovePoints[i] += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentTrainerId][i]].moves[moveIndex],
-                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES), EFFECTIVENESS_MODE_GOOD);
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES),
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_PERSONALITY), EFFECTIVENESS_MODE_GOOD);
                 }
             }
         }
@@ -2300,12 +2302,14 @@ static int SelectOpponentMons_Bad(u16 tournamentTrainerId, bool8 allowRandom)
                 if (DOME_TRAINERS[tournamentTrainerId].trainerId == TRAINER_FRONTIER_BRAIN)
                 {
                     partyMovePoints[i] += GetTypeEffectivenessPoints(GetFrontierBrainMonMove(i, moveIndex),
-                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES), EFFECTIVENESS_MODE_BAD);
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES),
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_PERSONALITY), EFFECTIVENESS_MODE_BAD);
                 }
                 else
                 {
                     partyMovePoints[i] += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentTrainerId][i]].moves[moveIndex],
-                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES), EFFECTIVENESS_MODE_BAD);
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_SPECIES),
+                                            GetMonData(&gParties[B_TRAINER_PLAYER][playerMonId], MON_DATA_PERSONALITY), EFFECTIVENESS_MODE_BAD);
                 }
             }
         }
@@ -2378,7 +2382,7 @@ static int SelectOpponentMonsFromParty(int *partyMovePoints, bool8 allowRandom)
 #define TYPE_x2     40
 #define TYPE_x4     80
 
-static int GetTypeEffectivenessPoints(enum Move move, enum Species targetSpecies, int mode)
+static int GetTypeEffectivenessPoints(enum Move move, enum Species targetSpecies, u32 personality, int mode)
 {
     enum Type defType1, defType2, moveType;
     int typePower = TYPE_x1;
@@ -2392,8 +2396,8 @@ static int GetTypeEffectivenessPoints(enum Move move, enum Species targetSpecies
     defAbility = GetSpeciesAbility(targetSpecies, 0);
     moveType = GetMoveType(move);
 
-    if (((defAbility == ABILITY_LEVITATE || SpeciesHasInnate(targetSpecies, ABILITY_LEVITATE))
-     || (defAbility == ABILITY_EELEVATE|| SpeciesHasInnate(targetSpecies, ABILITY_EELEVATE))) && moveType == TYPE_GROUND)
+    if (((defAbility == ABILITY_LEVITATE || SpeciesHasInnateForPersonality(targetSpecies, personality, ABILITY_LEVITATE))
+     || (defAbility == ABILITY_EELEVATE|| SpeciesHasInnateForPersonality(targetSpecies, personality, ABILITY_EELEVATE))) && moveType == TYPE_GROUND)
     {
         // They likely meant to return here, as 8 is the number of points normally used in this mode for moves with no effect.
         // Because there's no return the value instead gets interpreted by the switch, and the number of points becomes 0.
@@ -2414,7 +2418,7 @@ static int GetTypeEffectivenessPoints(enum Move move, enum Species targetSpecies
         if (defType2 != defType1)
             typePower = (typeEffectiveness2 * typePower) / 10;
 
-        if ((defAbility == ABILITY_WONDER_GUARD || SpeciesHasInnate(targetSpecies, ABILITY_WONDER_GUARD)) && typeEffectiveness1 != TYPE_x1 && typeEffectiveness2 != TYPE_x1)
+        if ((defAbility == ABILITY_WONDER_GUARD || SpeciesHasInnateForPersonality(targetSpecies, personality, ABILITY_WONDER_GUARD)) && typeEffectiveness1 != TYPE_x1 && typeEffectiveness2 != TYPE_x1)
             typePower = 0;
     }
 
@@ -5912,7 +5916,7 @@ static void DecideRoundWinners(u8 roundId)
                     for (monId2 = 0; monId2 < FRONTIER_PARTY_SIZE; monId2++)
                     {
                         points1 += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentId1][monId1]].moves[moveSlot],
-                                                gFacilityTrainerMons[DOME_MONS[tournamentId2][monId2]].species, EFFECTIVENESS_MODE_AI_VS_AI);
+                                                gFacilityTrainerMons[DOME_MONS[tournamentId2][monId2]].species, 0, EFFECTIVENESS_MODE_AI_VS_AI);
                     }
                 }
                 species = gFacilityTrainerMons[DOME_MONS[tournamentId1][monId1]].species;
@@ -5930,7 +5934,7 @@ static void DecideRoundWinners(u8 roundId)
                     for (monId2 = 0; monId2 < FRONTIER_PARTY_SIZE; monId2++)
                     {
                         points2 += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentId2][monId1]].moves[moveSlot],
-                                                gFacilityTrainerMons[DOME_MONS[tournamentId1][monId2]].species, EFFECTIVENESS_MODE_AI_VS_AI);
+                                                gFacilityTrainerMons[DOME_MONS[tournamentId1][monId2]].species, 0, EFFECTIVENESS_MODE_AI_VS_AI);
                     }
                 }
                 species = gFacilityTrainerMons[DOME_MONS[tournamentId2][monId1]].species;

@@ -136,7 +136,8 @@ enum FrontierLevelMode
 #define MAX_MON_MOVES 4
 #define ALL_MOVES_MASK ((1 << MAX_MON_MOVES) - 1)
 #define CONTESTANT_COUNT 4
-#define MAX_MON_INNATES_INTERNAL 3 // The max number of Innates that a pokemon can have in the species definition lists.
+#define MAX_MON_INNATE_SETS 3 // The set is selected by personality ID modulo this value.
+#define MAX_MON_INNATES_INTERNAL 3 // The max number of Innates in each species Innate set.
 #define MAX_MON_TRAITS (MAX_MON_INNATES + 1) // The max number of Innates with Abilities included
 #define MAX_MON_ITEMS_INTERNAL 2 // (Min 2) Max number of Items that pokemon can have in code, currently minimum 2 to accomodate minimum multi item variable definitions.
 

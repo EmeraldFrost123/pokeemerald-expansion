@@ -11,7 +11,7 @@ ASSUMPTIONS
 
 TEST("DoesLeadingMonHaveAbilityEffect returns FALSE if the party is empty")
 {
-    const enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
+    enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
     ZeroPlayerPartyMons();
     EXPECT_EQ(DoesLeadingMonHaveAbilityEffect(abilityArray), FALSE);
     RUN_OVERWORLD_SCRIPT(
@@ -22,7 +22,7 @@ TEST("DoesLeadingMonHaveAbilityEffect returns FALSE if the party is empty")
 
 TEST("DoesLeadingMonHaveAbilityEffect returns FALSE if the first mon in party is an egg")
 {
-    const enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
+    enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
     ZeroPlayerPartyMons();
     RUN_OVERWORLD_SCRIPT(
         givemon SPECIES_PHIONE 100, abilityNum=0;
@@ -35,8 +35,8 @@ TEST("DoesLeadingMonHaveAbilityEffect returns FALSE if the first mon in party is
 
 TEST("DoesLeadingMonHaveAbilityEffect returns FALSE if the first mon in party does not have one of the abilities present in the given array")
 {
-    const enum Ability abilityArray[] = {ABILITY_DRIZZLE, ABILITY_HYDRATION, ABILITY_NONE};
-    const enum Ability abilityArray2[] = {ABILITY_STENCH, ABILITY_SPEED_BOOST, ABILITY_NONE};
+    enum Ability abilityArray[] = {ABILITY_DRIZZLE, ABILITY_HYDRATION, ABILITY_NONE};
+    enum Ability abilityArray2[] = {ABILITY_STENCH, ABILITY_SPEED_BOOST, ABILITY_NONE};
     ZeroPlayerPartyMons();
     RUN_OVERWORLD_SCRIPT(
         givemon SPECIES_PHIONE 100, abilityNum=0;
@@ -47,7 +47,7 @@ TEST("DoesLeadingMonHaveAbilityEffect returns FALSE if the first mon in party do
 
 TEST("DoesPartyMemberHaveAbilityEffect returns FALSE if the party is empty")
 {
-    const enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
+    enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
     ZeroPlayerPartyMons();
     EXPECT_EQ(DoesPartyMemberHaveAbilityEffect(abilityArray), FALSE);
     RUN_OVERWORLD_SCRIPT(
@@ -59,7 +59,7 @@ TEST("DoesPartyMemberHaveAbilityEffect returns FALSE if the party is empty")
 
 TEST("DoesPartyMemberHaveAbilityEffect returns FALSE if the ability is owned by an egg")
 {
-    const enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
+    enum Ability abilityArray[] = {ABILITY_HYDRATION, ABILITY_DRIZZLE, ABILITY_NONE};
     ZeroPlayerPartyMons();
     RUN_OVERWORLD_SCRIPT(
         givemon SPECIES_PHIONE 100, abilityNum=0;
@@ -78,8 +78,8 @@ TEST("DoesPartyMemberHaveAbilityEffect returns FALSE if the ability is owned by 
 
 TEST("DoesPartyMemberHaveAbilityEffect returns FALSE if none of the mons in party have one of the abilities present in the given array")
 {
-    const enum Ability abilityArray[] = {ABILITY_DRIZZLE, ABILITY_HYDRATION, ABILITY_NONE};
-    const enum Ability abilityArray2[] = {ABILITY_STENCH, ABILITY_SPEED_BOOST, ABILITY_NONE};
+    enum Ability abilityArray[] = {ABILITY_DRIZZLE, ABILITY_HYDRATION, ABILITY_NONE};
+    enum Ability abilityArray2[] = {ABILITY_STENCH, ABILITY_SPEED_BOOST, ABILITY_NONE};
     ZeroPlayerPartyMons();
     RUN_OVERWORLD_SCRIPT(
         givemon SPECIES_PHIONE 100, abilityNum=0;
@@ -95,7 +95,7 @@ TEST("DoesPartyMemberHaveAbilityEffect returns FALSE if none of the mons in part
 
 TEST("DoesPartyMemberHaveAbilityEffect returns TRUE no matter the party position of the mon with the ability")
 {
-    const enum Ability abilityArray[] = {ABILITY_DRIZZLE, ABILITY_HYDRATION, ABILITY_NONE};
+    enum Ability abilityArray[] = {ABILITY_DRIZZLE, ABILITY_HYDRATION, ABILITY_NONE};
     u32 partyIndex = 0;
     u32 j;
     for (j = 0; j < 6; j++)

@@ -2254,6 +2254,11 @@ u32 GetBoxMonData3(struct BoxPokemon *boxMon, s32 field, u8 *data)
         case MON_DATA_ABILITY_NUM:
             retVal = GetSubstruct3(boxMon)->abilityNum;
             break;
+        case MON_DATA_INNATE1:
+        case MON_DATA_INNATE2:
+        case MON_DATA_INNATE3:
+            retVal = GetSpeciesInnate(GetSubstruct0(boxMon)->species, boxMon->personality, field - MON_DATA_INNATE1 + 1);
+            break;
         case MON_DATA_COOL_RIBBON:
             retVal = GetSubstruct3(boxMon)->coolRibbon;
             break;
@@ -3435,7 +3440,7 @@ void PokemonToBattleMon(struct Pokemon *src, struct BattlePokemon *dst)
 
             for (i = 0; i < MAX_MON_INNATES; i++)
     {
-        dst->innates[i] = GetSpeciesInnate(dst->species, i + 1);
+        dst->innates[i] = GetSpeciesInnate(dst->species, dst->personality, i + 1);
     }
 
     memset(&dst->volatiles, 0, sizeof(struct Volatiles));
@@ -5993,7 +5998,7 @@ enum Species GetFormChangeTargetSpeciesBoxMon(struct BoxPokemon *boxMon, enum Fo
         if (i == 0)
             ctx.traits[0] = GetAbilityBySpecies(species, GetBoxMonData(boxMon, MON_DATA_ABILITY_NUM));
         else
-            ctx.traits[i] = gSpeciesInfo[ctx.currentSpecies].innates[i];
+            ctx.traits[i] = GetSpeciesInnate(species, boxMon->personality, i);
     }
 
     return GetFormChangeTargetSpecies_Internal(ctx);
@@ -7082,42 +7087,74 @@ void CreateMonFromTemplate(struct Pokemon *mon, const struct PokemonTemplate *mo
 }
 //Traits Block
 
-//Returns the slot the Innate is found in, assuming the Ability is already slot 1.  Returns 0 if not found.
-u32 SpeciesHasInnate(u32 species, enum Ability ability) {
+static u32 GetSpeciesInnateSet(u32 species, u32 personality)
+{
+    u32 set = personality % MAX_MON_INNATE_SETS;
+
+    for (u32 i = 0; i < MAX_MON_INNATES; i++)
+    {
+        if (gSpeciesInfo[species].innates[set][i] != ABILITY_NONE)
+            return set;
+    }
+
+    // Older species data may define only the first Innate set.
+    return 0;
+}
+
+// Returns the slot the Innate is found in, assuming the Ability is already slot 1. Returns 0 if not found.
+static u32 GetSpeciesInnateIndex(u32 species, u32 set, enum Ability ability)
+{
     u32 innateNum = 0;
 
     for (u32 i = 0; i < MAX_MON_INNATES; i++)
     {
-        if (gSpeciesInfo[species].innates[i] == ability)
-            {
-                innateNum = i + 2;
-                //DebugPrintf("INNATE FOUND: %d", innateNum - 1);
-            }
+        if (gSpeciesInfo[species].innates[set][i] == ability)
+            innateNum = i + 2;
     }
 
-        return innateNum;
+    return innateNum;
+}
+
+// Returns the slot in any Innate set that contains this Ability.
+u32 SpeciesHasInnate(u32 species, enum Ability ability)
+{
+    for (u32 set = 0; set < MAX_MON_INNATE_SETS; set++)
+    {
+        u32 innateNum = GetSpeciesInnateIndex(species, set, ability);
+        if (innateNum != 0)
+            return innateNum;
+    }
+
+    return 0;
+}
+
+u32 SpeciesHasInnateForPersonality(u32 species, u32 personality, enum Ability ability)
+{
+    return GetSpeciesInnateIndex(species, GetSpeciesInnateSet(species, personality), ability);
 }
 
 bool32 BoxMonHasInnate(struct BoxPokemon *boxmon,  enum Ability ability)
 {
     u32 species = GetBoxMonData(boxmon, MON_DATA_SPECIES, NULL);
+    u32 personality = GetBoxMonData(boxmon, MON_DATA_PERSONALITY, NULL);
 
-    return SpeciesHasInnate(species, ability);
+    return SpeciesHasInnateForPersonality(species, personality, ability);
 }
 
 bool32 MonHasTrait(struct Pokemon *mon,  enum Ability ability)
 {
     u32 species = GetMonData(mon, MON_DATA_SPECIES, NULL);
+    u32 personality = GetMonData(mon, MON_DATA_PERSONALITY, NULL);
 
-    return (GetMonAbility(mon) == ability || SpeciesHasInnate(species, ability));
+    return (GetMonAbility(mon) == ability || SpeciesHasInnateForPersonality(species, personality, ability));
 } 
 
-enum Ability GetSpeciesInnate(u32 species, u32 traitNum)
+enum Ability GetSpeciesInnate(u32 species, u32 personality, u32 traitNum)
 {
-    if (MAX_MON_INNATES > 0)
-            return gSpeciesInfo[species].innates[traitNum - 1];
-    else
-        return 0;
+    if (MAX_MON_INNATES == 0 || traitNum == 0 || traitNum > MAX_MON_INNATES)
+        return ABILITY_NONE;
+
+    return gSpeciesInfo[species].innates[GetSpeciesInnateSet(species, personality)][traitNum - 1];
 }
 
 //Multi Item Block
