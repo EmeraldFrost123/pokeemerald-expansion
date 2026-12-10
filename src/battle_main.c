@@ -2869,6 +2869,7 @@ static void BattleStartClearSetData(void)
             }
         }
     }
+    gBattleStruct->catchModeEnabled = FALSE;
 
     ClearPursuitValues();
     gSelectedMonPartyId = PARTY_SIZE; // Revival Blessing

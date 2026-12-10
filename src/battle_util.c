@@ -18,6 +18,7 @@
 #include "pokemon.h"
 #include "international_string_util.h"
 #include "item.h"
+#include "item_use.h"
 #include "util.h"
 #include "battle_scripts.h"
 #include "random.h"
@@ -298,56 +299,6 @@ enum BattleWeather GetBattleWeather(u32 weather)
 
     return currBattleWeather;
 }
-
-const struct TerrainInfo gBattleTerrainInfo[B_TERRAIN_COUNT] = {
-    [B_TERRAIN_GRASSY] = {
-        .type = TYPE_GRASS,
-        .secretPowerAnimation = gBattleAnimMove_NeedleArm,
-        .secretPowerEffect = MOVE_EFFECT_SLEEP,
-        .naturePowerMove = MOVE_ENERGY_BALL,
-        .battleBackground = BG_GRASSY_TERRAIN,
-        .seedStat = STAT_DEF,
-        .seedHoldEffect = HOLD_EFFECT_PARAM_GRASSY_TERRAIN,
-        .startMessage = B_MSG_TERRAIN_SET_GRASSY,
-        .endMessage = B_MSG_TERRAIN_END_GRASSY,
-    },
-
-    [B_TERRAIN_MISTY] = {
-        .type = TYPE_FAIRY,
-        .secretPowerAnimation = gBattleAnimMove_FairyWind,
-        .secretPowerEffect = SECRET_POWER_SP_ATK_MINUS_1,
-        .naturePowerMove = MOVE_MOONBLAST,
-        .battleBackground = BG_MISTY_TERRAIN,
-        .seedStat = STAT_SPDEF,
-        .seedHoldEffect = HOLD_EFFECT_PARAM_MISTY_TERRAIN,
-        .startMessage = B_MSG_TERRAIN_SET_MISTY,
-        .endMessage = B_MSG_TERRAIN_END_MISTY,
-    },
-
-    [B_TERRAIN_ELECTRIC] = {
-        .type = TYPE_ELECTRIC,
-        .secretPowerAnimation = gBattleAnimMove_ThunderShock,
-        .secretPowerEffect = MOVE_EFFECT_PARALYSIS,
-        .naturePowerMove = MOVE_THUNDERBOLT,
-        .battleBackground = BG_ELECTRIC_TERRAIN,
-        .seedStat = STAT_DEF,
-        .seedHoldEffect = HOLD_EFFECT_PARAM_ELECTRIC_TERRAIN,
-        .startMessage = B_MSG_TERRAIN_SET_ELECTRIC,
-        .endMessage = B_MSG_TERRAIN_END_ELECTRIC,
-    },
-
-    [B_TERRAIN_PSYCHIC] = {
-        .type = TYPE_PSYCHIC,
-        .secretPowerAnimation = gBattleAnimMove_Confusion,
-        .secretPowerEffect = SECRET_POWER_SPD_MINUS_1,
-        .naturePowerMove = MOVE_PSYCHIC,
-        .battleBackground = BG_PSYCHIC_TERRAIN,
-        .seedStat = STAT_SPDEF,
-        .seedHoldEffect = HOLD_EFFECT_PARAM_PSYCHIC_TERRAIN,
-        .startMessage = B_MSG_TERRAIN_SET_PSYCHIC,
-        .endMessage = B_MSG_TERRAIN_END_PSYCHIC,
-    },
-};
 
 bool32 EndOrContinueWeather(void)
 {

@@ -343,9 +343,10 @@ void ApplyExperienceMultipliers(s32 *expAmount, u8 expGetterMonId, u8 faintedBat
 static void RemoveAllWeather(void);
 static void RemoveAllTerrains(void);
 static void ResetValuesForCalledMove(void);
-static bool32 CanAbilityShieldActivateForBattler(enum BattlerId battler);
-static void PlayAnimation(enum BattlerId battler, u8 animId, const u16 *argPtr, const u8 *nextInstr);
-static u32 GetPossibleNextTarget(u32 currTarget);
+static bool32 TrySymbiosis(u32 battler, u32 itemId, bool32 moveEnd);
+static bool32 CanAbilityShieldActivateForBattler(u32 battler);
+static void TryClearChargeVolatile(u32 moveType);
+static bool32 IsAnyTargetAffected(void);
 
 static void Cmd_attackcanceler(void);
 static void Cmd_printattackstring(void);
@@ -1084,6 +1085,127 @@ static void Cmd_typecalc(void)
     CalcTypeEffectivenessMultiplier(&ctx);
 
     gBattlescriptCurrInstr = cmd->nextInstr;
+}
+
+static void Cmd_adjustdamage(void)
+{
+    CMD_ARGS();
+
+    enum HoldEffect holdEffect;
+    u8 param;
+    u32 battlerDef;
+    u32 rand = Random() % 100;
+    u32 affectionScore;
+    u32 moveTarget = GetBattlerMoveTargetType(gBattlerAttacker, gCurrentMove);
+    enum BattleMoveEffects moveEffect = GetMoveEffect(gCurrentMove);
+    bool32 calcSpreadMoveDamage = IsSpreadMove(moveTarget) && !IsBattleMoveStatus(gCurrentMove);
+    u32 enduredHit = 0;
+
+    for (battlerDef = 0; battlerDef < gBattlersCount; battlerDef++)
+    {
+        if (gBattleStruct->calculatedDamageDone)
+            break;
+
+        if (!calcSpreadMoveDamage && battlerDef != gBattlerTarget)
+            continue;
+
+        if (IsBattlerInvalidForSpreadMove(gBattlerAttacker, battlerDef, moveTarget)
+         || gBattleStruct->noResultString[battlerDef] != CAN_DAMAGE)
+            continue;
+
+        if (DoesSubstituteBlockMove(gBattlerAttacker, battlerDef, gCurrentMove))
+            continue;
+
+        if (DoesDisguiseBlockMove(battlerDef, gCurrentMove))
+        {
+            gSpecialStatuses[battlerDef].enduredDamage = TRUE;
+            continue;
+        }
+
+        if (GetBattlerAbility(battlerDef) == ABILITY_ICE_FACE && IsBattleMovePhysical(gCurrentMove) && gBattleMons[battlerDef].species == SPECIES_EISCUE)
+        {
+            // Damage deals typeless 0 HP.
+            gBattleStruct->moveResultFlags[battlerDef] &= ~(MOVE_RESULT_SUPER_EFFECTIVE | MOVE_RESULT_NOT_VERY_EFFECTIVE);
+            gBattleStruct->moveDamage[battlerDef] = 0;
+            gSpecialStatuses[battlerDef].enduredDamage = TRUE;
+            RecordAbilityBattle(battlerDef, ABILITY_ICE_FACE);
+            gDisableStructs[battlerDef].iceFaceActivationPrevention = TRUE;
+            // Form change will be done after attack animation in Cmd_resultmessage.
+            continue;
+        }
+
+        if (gBattleMons[battlerDef].hp > gBattleStruct->moveDamage[battlerDef])
+            continue;
+
+        holdEffect = GetBattlerHoldEffect(battlerDef);
+        param = GetBattlerHoldEffectParam(battlerDef);
+        affectionScore = GetBattlerAffectionHearts(battlerDef);
+
+        gPotentialItemEffectBattler = battlerDef;
+
+        if (moveEffect == EFFECT_FALSE_SWIPE)
+        {
+            enduredHit |= 1u << battlerDef;
+        }
+        else if (gDisableStructs[battlerDef].endured)
+        {
+            enduredHit |= 1u << battlerDef;
+            gBattleStruct->moveResultFlags[battlerDef] |= MOVE_RESULT_FOE_ENDURED;
+        }
+        else if (holdEffect == HOLD_EFFECT_FOCUS_BAND && rand < param)
+        {
+            enduredHit |= 1u << battlerDef;
+            RecordItemEffectBattle(battlerDef, holdEffect);
+            gLastUsedItem = gBattleMons[battlerDef].item;
+            gBattleStruct->moveResultFlags[battlerDef] |= MOVE_RESULT_FOE_HUNG_ON;
+        }
+        else if (GetConfig(B_STURDY) >= GEN_5 && GetBattlerAbility(battlerDef) == ABILITY_STURDY && IsBattlerAtMaxHp(battlerDef))
+        {
+            enduredHit |= 1u << battlerDef;
+            RecordAbilityBattle(battlerDef, ABILITY_STURDY);
+            gLastUsedAbility = ABILITY_STURDY;
+            gBattleStruct->moveResultFlags[battlerDef] |= MOVE_RESULT_STURDIED;
+        }
+        else if (holdEffect == HOLD_EFFECT_FOCUS_SASH && IsBattlerAtMaxHp(battlerDef))
+        {
+            enduredHit |= 1u << battlerDef;
+            RecordItemEffectBattle(battlerDef, holdEffect);
+            gLastUsedItem = gBattleMons[battlerDef].item;
+            gBattleStruct->moveResultFlags[battlerDef] |= MOVE_RESULT_FOE_HUNG_ON;
+        }
+        else if (B_AFFECTION_MECHANICS == TRUE && IsOnPlayerSide(battlerDef) && affectionScore >= AFFECTION_THREE_HEARTS)
+        {
+            if ((affectionScore == AFFECTION_FIVE_HEARTS && rand < 20)
+             || (affectionScore == AFFECTION_FOUR_HEARTS && rand < 15)
+             || (affectionScore == AFFECTION_THREE_HEARTS && rand < 10))
+            {
+                enduredHit |= 1u << battlerDef;
+                gBattleStruct->moveResultFlags[battlerDef] |= MOVE_RESULT_FOE_ENDURED_AFFECTION;
+            }
+        }
+
+        // Handle reducing the dmg to 1 hp.
+        if (enduredHit & 1u << battlerDef)
+        {
+            gBattleStruct->moveDamage[battlerDef] = gBattleMons[battlerDef].hp - 1;
+            gSpecialStatuses[battlerDef].enduredDamage = TRUE;
+            gProtectStructs[battlerDef].assuranceDoubled = TRUE;
+        }
+    }
+
+    if (calcSpreadMoveDamage)
+        gBattleStruct->calculatedDamageDone = TRUE;
+
+    gBattlescriptCurrInstr = cmd->nextInstr;
+
+    if (gSpecialStatuses[gBattlerAttacker].gemBoost
+        && !(gBattleStruct->moveResultFlags[gBattlerTarget] & MOVE_RESULT_NO_EFFECT)
+        && !(gHitMarker & HITMARKER_UNABLE_TO_USE_MOVE)
+        && gBattleMons[gBattlerAttacker].item)
+    {
+        BattleScriptCall(BattleScript_GemActivates);
+        gLastUsedItem = gBattleMons[gBattlerAttacker].item;
+    }
 }
 
 static void Cmd_multihitresultmessage(void)
