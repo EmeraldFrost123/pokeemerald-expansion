@@ -1,6 +1,7 @@
 #ifndef GUARD_POKEMON_H
 #define GUARD_POKEMON_H
 
+#include "amie_refresh.h"
 #include "contest_effect.h"
 #include "sprite.h"
 #include "wild_encounter_ow.h"
@@ -528,7 +529,9 @@ struct SpeciesInfo /*0xC4*/
 #endif //P_GENDER_DIFFERENCES
 #endif //OW_PKMN_OBJECTS_SHARE_PALETTES
 #endif //OW_POKEMON_OBJECT_EVENTS
-    enum OverworldWildEncounterBehaviors overworldEncounterBehavior;
+enum AmiePetZones amiePetZone;
+enum AmieFeedZones amieFeedZone;
+enum OverworldWildEncounterBehaviors overworldEncounterBehavior;
 };
 
 // This struct represent values from user input (createmon/givemon) that have not been sanitized
